@@ -84,9 +84,13 @@ namespace AB.LinkManager.Core.Acc
         public string OriginalItemId { get; set; }
 
         /// <summary>
-        /// True for a copy of a cloud model (e.g. copied to another folder or project in ACC). A copy keeps
-        /// the ORIGINAL's cloud identity, so linking it links the original model - checked live: a copy in one
-        /// project resolved to "Autodesk Docs://(the source project)/...".
+        /// True for a copy of another file (attributes.extension.data.originalItemUrn is another item).
+        /// Informational only - checked live, two kinds behave differently:
+        ///   * Design Collaboration "Consumed" packages are copies with their OWN cloud identity: they link
+        ///     normally (that is the DC workflow).
+        ///   * A file copied into ANOTHER project keeps the source project's identity, so linking it links
+        ///     the original there - and if that original is gone or out of reach, Revit spends ~7 minutes per
+        ///     model before failing. LinkSession flags those (ProjectGuid differs from the project's own).
         /// </summary>
         public bool IsCopy => !string.IsNullOrEmpty(OriginalItemId) && !string.Equals(OriginalItemId, ItemId, StringComparison.Ordinal);
 

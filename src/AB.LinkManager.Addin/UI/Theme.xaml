@@ -122,8 +122,15 @@
     <Style.Triggers>
       <DataTrigger Binding="{Binding IsDimmed}" Value="True">
         <Setter Property="Foreground" Value="#8C959F" />
+        <Setter Property="ToolTip" Value="{Binding Note}" />
       </DataTrigger>
     </Style.Triggers>
+  </Style>
+
+  <!-- Long names and paths: trimmed in the cell, full text on hover -->
+  <Style TargetType="TextBlock" x:Key="TrimmedCell">
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
   </Style>
 
   <Style TargetType="Border" x:Key="Panel">

@@ -183,6 +183,9 @@ namespace AB.LinkManager.Addin.UI
                     Region = link.Region,
                     ProjectGuid = link.ProjectGuid,
                     ModelGuid = link.ModelGuid,
+                    AccProjectId = link.AccProjectId,
+                    AccItemId = link.AccItemId,
+                    FolderPath = FolderOf(link.Path),
                     Workset = (link.InstanceWorksets.Split(';').FirstOrDefault() ?? link.Workset).Trim()
                 });
             }
@@ -234,6 +237,16 @@ namespace AB.LinkManager.Addin.UI
             LinkActionResult general = results.FirstOrDefault(r => r.TypeId < 0);
             _session.SetStatus(general != null ? general.Message : summary, failed > 0);
             foreach (LinkActionResult r in results) Log.Info(verb + ": " + r);
+        }
+
+        /// <summary>"Autodesk Docs://Project/Folder/Sub/Model.rvt" -> "Folder / Sub".</summary>
+        private static string FolderOf(string cloudPath)
+        {
+            string project = ModelNames.CloudProjectName(cloudPath);
+            if (project == null) return string.Empty;
+            string rest = cloudPath.Substring(cloudPath.IndexOf("://", StringComparison.Ordinal) + 3 + project.Length).Trim('/');
+            int slash = rest.LastIndexOf('/');
+            return slash < 0 ? string.Empty : rest.Substring(0, slash).Replace("/", " / ");
         }
 
         private bool ConfirmClearsUndo(string action)

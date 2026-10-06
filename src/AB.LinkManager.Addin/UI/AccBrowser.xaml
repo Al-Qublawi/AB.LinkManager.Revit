@@ -31,9 +31,9 @@
 
     <Grid>
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="2*" MinWidth="180" />
+        <ColumnDefinition Width="3*" MinWidth="170" />
         <ColumnDefinition Width="6" />
-        <ColumnDefinition Width="5*" MinWidth="320" />
+        <ColumnDefinition Width="9*" MinWidth="360" />
       </Grid.ColumnDefinitions>
 
       <!-- Folders: expand to load, select to list the models -->
@@ -81,13 +81,13 @@
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
-            <DataGridTextColumn Header="Model" Binding="{Binding Name}" Width="2*" IsReadOnly="True" />
-            <DataGridTextColumn x:Name="FolderColumn" Header="Folder" Binding="{Binding FolderPath}" Width="2*" IsReadOnly="True" Visibility="Collapsed" />
-            <DataGridTextColumn Header="Ver." Binding="{Binding VersionText}" Width="45" IsReadOnly="True" />
-            <DataGridTextColumn Header="Revit" Binding="{Binding RevitText}" Width="48" IsReadOnly="True" />
-            <DataGridTextColumn Header="Modified" Binding="{Binding ModifiedText}" Width="110" IsReadOnly="True" />
-            <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" Width="70" IsReadOnly="True" />
-            <DataGridTextColumn Header="Note" Binding="{Binding Note}" Width="*" IsReadOnly="True" />
+            <DataGridTextColumn Header="Model" Binding="{Binding Name}" Width="3*" MinWidth="150" IsReadOnly="True" ElementStyle="{StaticResource TrimmedCell}" />
+            <DataGridTextColumn x:Name="FolderColumn" Header="Folder" Binding="{Binding FolderPath}" Width="2*" IsReadOnly="True" Visibility="Collapsed" ElementStyle="{StaticResource TrimmedCell}" />
+            <DataGridTextColumn Header="Ver." Binding="{Binding VersionText}" Width="38" IsReadOnly="True" />
+            <DataGridTextColumn Header="Revit" Binding="{Binding RevitText}" Width="44" IsReadOnly="True" />
+            <DataGridTextColumn Header="Modified" Binding="{Binding ModifiedText}" Width="78" IsReadOnly="True" />
+            <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" Width="62" IsReadOnly="True" />
+            <DataGridTextColumn Header="Note" Binding="{Binding Note}" Width="2*" MinWidth="120" IsReadOnly="True" ElementStyle="{StaticResource TrimmedCell}" />
           </DataGrid.Columns>
         </DataGrid>
       </DockPanel>

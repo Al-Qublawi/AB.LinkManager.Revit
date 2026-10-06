@@ -12,9 +12,9 @@
 
   <Grid>
     <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="3*" MinWidth="420" />
+      <ColumnDefinition Width="7*" MinWidth="460" />
       <ColumnDefinition Width="8" />
-      <ColumnDefinition Width="2*" MinWidth="400" />
+      <ColumnDefinition Width="4*" MinWidth="400" />
     </Grid.ColumnDefinitions>
 
     <!-- Left: find and tick models -->
@@ -95,7 +95,7 @@
 
       <DataGrid x:Name="QueueGrid" KeyDown="QueueGrid_KeyDown">
         <DataGrid.Columns>
-          <DataGridTextColumn Header="Model" Binding="{Binding Name}" Width="2*" IsReadOnly="True" />
+          <DataGridTextColumn Header="Model" Binding="{Binding Name}" Width="3*" IsReadOnly="True" ElementStyle="{StaticResource TrimmedCell}" />
           <DataGridTextColumn Header="Workset" Binding="{Binding Workset, UpdateSourceTrigger=LostFocus}" Width="2*" />
           <DataGridTextColumn Header="Result" Binding="{Binding ResultText}" Width="2*" IsReadOnly="True">
             <DataGridTextColumn.ElementStyle>

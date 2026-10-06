@@ -20,6 +20,12 @@ namespace AB.LinkManager.Addin.Revit
         /// <summary>Cloud region of the host itself ("US", "EMEA", ...); empty for a local or server model.</summary>
         public string CloudRegion { get; private set; } = string.Empty;
 
+        /// <summary>Revit cloud project GUID of the host - the identity every original model in its ACC project shares.</summary>
+        public string CloudProjectGuid { get; private set; } = string.Empty;
+
+        /// <summary>Revit cloud model GUID of the host itself - so the host is never offered as its own link.</summary>
+        public string CloudModelGuid { get; private set; } = string.Empty;
+
         /// <summary>ACC project of the host, from its cloud path; null for a local or server model.</summary>
         public string CloudProjectName { get; private set; }
 
@@ -52,7 +58,10 @@ namespace AB.LinkManager.Addin.Revit
                 if (doc.IsModelInCloud)
                 {
                     host.IsCloud = true;
-                    host.CloudRegion = doc.GetCloudModelPath()?.Region ?? string.Empty;
+                    ModelPath cloud = doc.GetCloudModelPath();
+                    host.CloudRegion = cloud?.Region ?? string.Empty;
+                    host.CloudProjectGuid = cloud?.GetProjectGUID().ToString() ?? string.Empty;
+                    host.CloudModelGuid = cloud?.GetModelGUID().ToString() ?? string.Empty;
                 }
             }
             catch (Exception ex) { Log.Warn("Cloud path of the host not read: " + ex.Message); }

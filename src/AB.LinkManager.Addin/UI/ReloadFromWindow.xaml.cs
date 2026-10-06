@@ -24,7 +24,7 @@ namespace AB.LinkManager.Addin.UI
         {
             InitializeComponent();
             _session = session;
-            foreach (LinkInfo link in links) _rows.Add(new MatchRow(link) { ChosenChanged = UpdateButton });
+            foreach (LinkInfo link in links) _rows.Add(new MatchRow(link, session) { ChosenChanged = UpdateButton });
             MatchGrid.ItemsSource = _rows;
             Title = "Reload From ACC - " + _rows.Count + " link(s)";
             UpdateButton();
@@ -80,7 +80,7 @@ namespace AB.LinkManager.Addin.UI
         private void Reload_Click(object sender, RoutedEventArgs e)
         {
             Targets.Clear();
-            foreach (MatchRow row in _rows.Where(r => r.Chosen != null && !r.IsAlreadyThere))
+            foreach (MatchRow row in _rows.Where(r => r.WillReload))
             {
                 Targets.Add(new ReloadTarget
                 {
@@ -98,7 +98,7 @@ namespace AB.LinkManager.Addin.UI
 
         private void UpdateButton()
         {
-            int count = _rows.Count(r => r.Chosen != null && !r.IsAlreadyThere);
+            int count = _rows.Count(r => r.WillReload);
             ReloadButton.Content = "Reload " + count + " link(s)";
             ReloadButton.IsEnabled = count > 0;
         }
@@ -110,7 +110,13 @@ namespace AB.LinkManager.Addin.UI
         private AccModel _chosen;
         private string _note = "Press Find matches";
 
-        public MatchRow(LinkInfo link) { Link = link; }
+        private readonly LinkSession _session;
+
+        public MatchRow(LinkInfo link, LinkSession session)
+        {
+            Link = link;
+            _session = session;
+        }
 
         public LinkInfo Link { get; }
         public string LinkName => Link.Name;
@@ -126,12 +132,19 @@ namespace AB.LinkManager.Addin.UI
                 if (!Set(ref _chosen, value)) return;
                 Note = value == null ? (Candidates.Count == 0 ? "No model chosen - left as it is" : "Skipped")
                      : IsAlreadyThere ? "Already loads from this model"
+                     : LinkedAsOther != null ? "Already linked here as " + LinkedAsOther.Name + " - Revit loads a model once"
                      : Candidates.Count > 1 ? "Chosen from " + Candidates.Count + " models of this name" : "Will reload from this model";
                 ChosenChanged?.Invoke();
             }
         }
 
         public bool IsAlreadyThere => _chosen != null && Link.IsCloudModel(_chosen.ProjectGuid, _chosen.ModelGuid);
+
+        /// <summary>The chosen model is linked here already, as ANOTHER link - Revit loads a model only once.</summary>
+        public LinkInfo LinkedAsOther => _chosen == null || IsAlreadyThere ? null
+            : _session.Links.FirstOrDefault(l => l.TypeId != Link.TypeId && l.IsCloudModel(_chosen.ProjectGuid, _chosen.ModelGuid));
+
+        public bool WillReload => _chosen != null && !IsAlreadyThere && LinkedAsOther == null;
 
         public string Note { get => _note; private set => Set(ref _note, value); }
 

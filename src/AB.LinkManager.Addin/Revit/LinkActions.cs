@@ -15,7 +15,8 @@ namespace AB.LinkManager.Addin.Revit
     /// Two kinds of action, because Revit treats them differently:
     ///   * Reload / Reload From / Unload run OUTSIDE any transaction, and Revit clears the Undo history
     ///     when they run - the window warns before starting them.
-    ///   * Remove / workset / pin / overlay-attachment are ordinary edits: one transaction, one Undo.
+    ///   * Remove / workset / pin / overlay-attachment are ordinary edits: one Undo for the whole action,
+    ///     but each link in its own transaction inside it, so a link Revit refuses does not undo the others.
     /// </summary>
     internal static class LinkActions
     {
@@ -38,6 +39,7 @@ namespace AB.LinkManager.Addin.Revit
         public static List<LinkActionResult> ReloadFrom(Document doc, HostModel host, IEnumerable<ReloadTarget> targets, Action<int> progress = null)
         {
             var results = new List<LinkActionResult>();
+            List<LinkInfo> existing = LinkCatalog.Read(doc);
             int done = 0;
             foreach (ReloadTarget target in targets)
             {
@@ -56,6 +58,14 @@ namespace AB.LinkManager.Addin.Revit
                 if (!host.CanLinkFromAcc)
                 {
                     results.Add(new LinkActionResult(Compat.IdValue(type.Id), type.Name, false, HostModel.NeedsCloudHost));
+                    continue;
+                }
+
+                // Revit loads a model once per host (LinkLoadResultType.LinkExists) - say so before trying.
+                LinkInfo other = existing.FirstOrDefault(l => l.TypeId != target.TypeId && l.IsCloudModel(target.ProjectGuid, target.ModelGuid));
+                if (other != null)
+                {
+                    results.Add(new LinkActionResult(Compat.IdValue(type.Id), type.Name, false, AlreadyLinkedAs(other.Name)));
                     continue;
                 }
                 string region = host.RegionFor(target.Region);
@@ -86,7 +96,7 @@ namespace AB.LinkManager.Addin.Revit
                     else type.Unload(new KeepCoordinatesAsTheyAre());
                     results.Add(new LinkActionResult(Compat.IdValue(type.Id), type.Name, true, forMeOnly ? "Unloaded for you." : "Unloaded."));
                 }
-                catch (Exception ex) { results.Add(Failed(Compat.IdValue(type.Id), type.Name, ex)); }
+                catch (Exception ex) { results.Add(new LinkActionResult(Compat.IdValue(type.Id), type.Name, false, Explain(type, ex))); }
             }
             return results;
         }
@@ -97,7 +107,7 @@ namespace AB.LinkManager.Addin.Revit
         public static List<LinkActionResult> Remove(Document doc, IEnumerable<long> typeIds)
         {
             List<RevitLinkType> types = Types(doc, typeIds).ToList();
-            return Edit(doc, "AB Link Manager - remove links", types, (type, t) =>
+            return Edit(doc, "AB Link Manager - remove links", types, type =>
             {
                 long id = Compat.IdValue(type.Id);
                 string name = type.Name;
@@ -106,29 +116,40 @@ namespace AB.LinkManager.Addin.Revit
             });
         }
 
-        /// <summary>Puts links (type and instances) on a workset, creating it if needed.</summary>
+        /// <summary>
+        /// Puts links - type and placed instances - on a workset, creating it if needed. When Revit refuses to
+        /// move a link TYPE (seen live: "Links have the same name" when a local and a cloud link share a name),
+        /// the instances are still moved and the result says why the type stayed.
+        /// </summary>
         public static List<LinkActionResult> SetWorkset(Document doc, IEnumerable<long> typeIds, string worksetName)
         {
             if (!doc.IsWorkshared) return new List<LinkActionResult> { new LinkActionResult(-1, "-", false, "The model is not workshared.") };
             string problem = WorksetNames.Problem(worksetName);
             if (problem != null) return new List<LinkActionResult> { new LinkActionResult(-1, "-", false, problem) };
 
-            List<RevitLinkType> types = Types(doc, typeIds).ToList();
-            bool created = false;
-            List<LinkActionResult> results = Edit(doc, "AB Link Manager - set link workset", types, (type, t) =>
-            {
-                if (!created) { Worksets.CreateMissing(doc, new[] { worksetName }); created = true; }
-                Workset workset = Worksets.Find(doc, worksetName);
-                bool ok = Worksets.Assign(type, workset);
-                foreach (RevitLinkInstance instance in Instances(doc, type)) ok &= Worksets.Assign(instance, workset);
-                return new LinkActionResult(Compat.IdValue(type.Id), type.Name, ok, ok ? "On " + workset.Name + "." : "Revit did not allow moving it to " + workset.Name + ".");
-            });
-            return results;
+            return Edit(doc, "AB Link Manager - set link workset", Types(doc, typeIds).ToList(),
+                prepare: () => Worksets.CreateMissing(doc, new[] { worksetName }),
+                edit: type =>
+                {
+                    Workset workset = Worksets.Find(doc, worksetName);
+                    bool ok = Worksets.Assign(type, workset);
+                    foreach (RevitLinkInstance instance in Instances(doc, type)) ok &= Worksets.Assign(instance, workset);
+                    return new LinkActionResult(Compat.IdValue(type.Id), type.Name, ok, ok ? "On " + workset.Name + "." : "Revit did not allow moving it to " + workset.Name + ".");
+                },
+                fallback: (type, refused) =>
+                {
+                    Workset workset = Worksets.Find(doc, worksetName);
+                    List<RevitLinkInstance> placed = Instances(doc, type);
+                    bool ok = placed.Count > 0 && placed.All(i => Worksets.Assign(i, workset));
+                    return new LinkActionResult(Compat.IdValue(type.Id), type.Name, ok,
+                        ok ? "Placed link(s) on " + workset.Name + "; the type stayed where it was - Revit: " + refused
+                           : "Revit refused: " + refused);
+                });
         }
 
         public static List<LinkActionResult> SetPinned(Document doc, IEnumerable<long> typeIds, bool pinned)
         {
-            return Edit(doc, pinned ? "AB Link Manager - pin links" : "AB Link Manager - unpin links", Types(doc, typeIds).ToList(), (type, t) =>
+            return Edit(doc, pinned ? "AB Link Manager - pin links" : "AB Link Manager - unpin links", Types(doc, typeIds).ToList(), type =>
             {
                 List<RevitLinkInstance> placed = Instances(doc, type);
                 foreach (RevitLinkInstance instance in placed) instance.Pinned = pinned;
@@ -138,7 +159,7 @@ namespace AB.LinkManager.Addin.Revit
 
         public static List<LinkActionResult> SetAttachment(Document doc, IEnumerable<long> typeIds, bool attachment)
         {
-            return Edit(doc, "AB Link Manager - " + (attachment ? "attachment" : "overlay"), Types(doc, typeIds).ToList(), (type, t) =>
+            return Edit(doc, "AB Link Manager - " + (attachment ? "attachment" : "overlay"), Types(doc, typeIds).ToList(), type =>
             {
                 type.AttachmentType = attachment ? AttachmentType.Attachment : AttachmentType.Overlay;
                 return new LinkActionResult(Compat.IdValue(type.Id), type.Name, true, attachment ? "Attachment." : "Overlay.");
@@ -172,17 +193,50 @@ namespace AB.LinkManager.Addin.Revit
             {
                 LinkLoadResult result = load();
                 bool ok = result != null && result.LoadResult == LinkLoadResultType.LinkLoaded;
+                if (result?.LoadResult == LinkLoadResultType.LinkExists) return new LinkActionResult(id, name, false, AlreadyLinkedAs(null));
                 return new LinkActionResult(id, name, ok, ok ? "Loaded." : "Revit could not load it: " + (result?.LoadResult.ToString() ?? "no result") + ".");
             }
-            catch (Exception ex) { return Failed(id, name, ex); }
+            catch (Exception ex) { return new LinkActionResult(id, name, false, Explain(type, ex)); }
         }
 
         /// <summary>
-        /// Runs one edit per link inside a single transaction. Links another user has borrowed are
-        /// reported and skipped (checked first, so the transaction is not rolled back by Revit).
+        /// Revit's messages, made actionable where we know better. "The element ... is in a closed workset"
+        /// (seen live) becomes which workset to open and where.
+        /// </summary>
+        private static string Explain(Element element, Exception ex)
+        {
+            Log.Warn("Link action on " + element.Name + ": " + ex.Message);
+            return Explain(element, ex.Message);
+        }
+
+        private static string Explain(Element element, string message)
+        {
+            if (message == null || message.IndexOf("closed workset", StringComparison.OrdinalIgnoreCase) < 0) return message;
+            string workset = WorksetName(element);
+            return "Its workset" + (workset.Length > 0 ? " \"" + workset + "\"" : string.Empty) +
+                   " is closed. Open it in Revit (Collaborate > Worksets) and try again.";
+        }
+
+        private static string WorksetName(Element element)
+        {
+            try
+            {
+                Document doc = element.Document;
+                return doc.IsWorkshared ? doc.GetWorksetTable().GetWorkset(element.WorksetId)?.Name ?? string.Empty : string.Empty;
+            }
+            catch { return string.Empty; }
+        }
+
+        /// <summary>
+        /// Runs <paramref name="edit"/> for each link - one transaction per link, all inside one transaction
+        /// group, so the whole action is ONE Undo while a link Revit refuses is rolled back alone. When a link's
+        /// edit is refused and a <paramref name="fallback"/> is given, the fallback gets a second try with
+        /// Revit's reason. Links another user has borrowed are reported and skipped up front.
         /// </summary>
         private static List<LinkActionResult> Edit(Document doc, string undoName, List<RevitLinkType> types,
-                                                   Func<RevitLinkType, Transaction, LinkActionResult> edit)
+                                                   Func<RevitLinkType, LinkActionResult> edit,
+                                                   Func<RevitLinkType, string, LinkActionResult> fallback = null,
+                                                   Action prepare = null)
         {
             var results = new List<LinkActionResult>();
             var editable = new List<RevitLinkType>();
@@ -196,33 +250,74 @@ namespace AB.LinkManager.Addin.Revit
 
             if (doc.IsWorkshared)
             {
-                // Take ownership up front (outside the transaction, as Revit requires).
+                // Take ownership up front (outside any transaction, as Revit requires).
                 var ids = editable.SelectMany(t => Instances(doc, t).Select(i => i.Id).Concat(new[] { t.Id })).ToList();
                 try { WorksharingUtils.CheckoutElements(doc, ids); }
                 catch (Exception ex) { Log.Warn("Checkout failed: " + ex.Message); }
             }
 
-            var done = new List<LinkActionResult>();
-            using (var t = new Transaction(doc, undoName))
+            using (var group = new TransactionGroup(doc, undoName))
             {
-                t.Start();
-                Failures failures = Failures.Attach(t);
+                group.Start();
+                if (prepare != null)
+                {
+                    Attempt(doc, undoName, () => { prepare(); return null; }, out string notPrepared);
+                    if (notPrepared != null)
+                    {
+                        group.RollBack();
+                        results.AddRange(editable.Select(t => new LinkActionResult(Compat.IdValue(t.Id), t.Name, false, notPrepared)));
+                        return results;
+                    }
+                }
+
                 foreach (RevitLinkType type in editable)
                 {
                     long id = Compat.IdValue(type.Id);
                     string name = type.Name;
-                    try { done.Add(edit(type, t)); }
-                    catch (Exception ex) { done.Add(Failed(id, name, ex)); }
+                    LinkActionResult result = Attempt(doc, undoName, () => edit(type), out string refused);
+                    if (refused != null && fallback != null)
+                    {
+                        string firstRefusal = refused;
+                        result = Attempt(doc, undoName, () => fallback(type, firstRefusal), out refused);
+                    }
+                    results.Add(refused != null ? new LinkActionResult(id, name, false, Explain(type, refused)) : result);
+                }
+
+                if (results.Any(r => r.Ok)) group.Assimilate();
+                else group.RollBack();
+            }
+            return results;
+        }
+
+        /// <summary>One transaction around <paramref name="edit"/>. Null result and a reason when Revit refused.</summary>
+        private static LinkActionResult Attempt(Document doc, string name, Func<LinkActionResult> edit, out string refused)
+        {
+            refused = null;
+            using (var t = new Transaction(doc, name))
+            {
+                t.Start();
+                Failures failures = Failures.Attach(t);
+                LinkActionResult result;
+                try { result = edit(); }
+                catch (Exception ex)
+                {
+                    if (t.HasStarted() && !t.HasEnded()) t.RollBack();
+                    Log.Warn(name + ": " + ex.Message);
+                    refused = ex.Message;
+                    return null;
                 }
                 if (t.Commit() != TransactionStatus.Committed)
                 {
-                    string why = failures.Errors.Count > 0 ? string.Join(" ", failures.Errors) : "Revit rolled the change back.";
-                    done = done.Select(r => new LinkActionResult(r.TypeId, r.LinkName, false, why)).ToList();
+                    refused = failures.Errors.Count > 0 ? string.Join(" ", failures.Errors) : "Revit rolled the change back.";
+                    return null;
                 }
+                return result;
             }
-            results.AddRange(done);
-            return results;
         }
+
+        private static string AlreadyLinkedAs(string otherLink) =>
+            "That model is already linked in this model" + (string.IsNullOrEmpty(otherLink) ? "" : " as \"" + otherLink + "\"") +
+            ". Revit loads a model only once - remove one of the two links first.";
 
         private static string BorrowedBy(Document doc, Element element)
         {
@@ -234,12 +329,6 @@ namespace AB.LinkManager.Addin.Revit
             }
             catch (Exception ex) { Log.Warn("Checkout status of " + element.Name + " not read: " + ex.Message); }
             return null;
-        }
-
-        private static LinkActionResult Failed(long typeId, string name, Exception ex)
-        {
-            Log.Error("Link action on " + name + " failed.", ex);
-            return new LinkActionResult(typeId, name, false, ex.Message);
         }
 
         /// <summary>Unloading never writes changed shared coordinates back into the linked model.</summary>

@@ -44,7 +44,7 @@
 
     <DataGrid x:Name="LinkGrid" IsReadOnly="True" SelectionChanged="LinkGrid_SelectionChanged">
       <DataGrid.Columns>
-        <DataGridTextColumn Header="Link" Binding="{Binding Name}" Width="2*" />
+        <DataGridTextColumn Header="Link" Binding="{Binding Name}" Width="3*" MinWidth="200" ElementStyle="{StaticResource TrimmedCell}" />
         <DataGridTextColumn Header="Status" Binding="{Binding StateText}" Width="95">
           <DataGridTextColumn.ElementStyle>
             <Style TargetType="TextBlock">
@@ -56,8 +56,8 @@
           </DataGridTextColumn.ElementStyle>
         </DataGridTextColumn>
         <DataGridTextColumn Header="Source" Binding="{Binding SourceText}" Width="60" />
-        <DataGridTextColumn Header="Path" Binding="{Binding Path}" Width="3*" />
-        <DataGridTextColumn Header="Workset" Binding="{Binding WorksetText}" Width="2*" />
+        <DataGridTextColumn Header="Path" Binding="{Binding Path}" Width="3*" ElementStyle="{StaticResource TrimmedCell}" />
+        <DataGridTextColumn Header="Workset" Binding="{Binding WorksetText}" Width="2*" ElementStyle="{StaticResource TrimmedCell}" />
         <DataGridTextColumn Header="Placed" Binding="{Binding InstanceCount}" Width="55" />
         <DataGridTextColumn Header="Pinned" Binding="{Binding PinnedText}" Width="60" />
         <DataGridTextColumn Header="Reference" Binding="{Binding ReferenceText}" Width="80" />

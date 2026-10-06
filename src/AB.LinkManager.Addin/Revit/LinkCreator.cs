@@ -157,6 +157,11 @@ namespace AB.LinkManager.Addin.Revit
                     Finish(request, LinkOutcome.Linked, request.Warnings.Count > 0 ? "Linked, with " + request.Warnings.Count + " warning(s)." : "Linked.");
                     existing.Add(new LinkInfo { Name = type.Name, Source = LinkSource.Cloud, ProjectGuid = request.ProjectGuid, ModelGuid = request.ModelGuid });
                 }
+                catch (Autodesk.Revit.Exceptions.ArgumentException ex) when (ex.Message.IndexOf("already contains a linked model", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    if (t.HasStarted() && !t.HasEnded()) t.RollBack();
+                    Finish(request, LinkOutcome.Skipped, "Already linked in this model.");
+                }
                 catch (Exception ex)
                 {
                     if (t.HasStarted() && !t.HasEnded()) t.RollBack();

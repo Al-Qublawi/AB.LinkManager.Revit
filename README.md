@@ -19,6 +19,7 @@ Part of the **AB Adv Tools** suite for Revit 2022 - 2027. A fork of
 - Tick models, add them to the list, link them all in one go. The whole batch is **one Undo**; a model
   that fails is rolled back alone and reported, the others are kept.
 - Models already linked are recognised by their cloud GUID (by name for local links) and cannot be queued twice.
+- The host model itself and models saved in a newer Revit are not offered; a Revit column shows each model's release.
 - Positioning (the four automatic placements of Revit's Link dialog), Overlay or Attachment, and
   **pin** the placed links.
 - **Workset per link from a pattern you choose** - see below. Missing worksets are created.
@@ -68,8 +69,21 @@ This rests on an **undocumented** Revit component - the technique was published 
 [ForgeExplorer](https://github.com/leyarx/ForgeExplorer) and packaged for batch linking by Zhequan Zhang.
 Every step is checked and fails with a readable message; a future Revit may change it.
 
-Revit rules worth knowing: **Reload, Reload From and Unload clear Revit's Undo history** (Revit's own
-behaviour - the window asks first). Everything else is one Undo.
+## Revit and ACC rules worth knowing
+
+All checked live in Revit 2026.5 against real ACC projects:
+
+- **ACC models link only into a host that is itself on ACC** (Revit API rule). Open the host from Autodesk Docs.
+  Manage Links works in any model.
+- **Reload, Reload From and Unload clear Revit's Undo history** (Revit's own behaviour - the window asks first).
+  Everything else is one Undo.
+- **A model is linked once per host.** Reload From onto a model that another link already loads is refused, with
+  the name of that link.
+- **Copies.** Design Collaboration "Consumed" packages link normally. A file copied into another project with
+  ACC's Copy keeps the original's identity - linking it links the original, and if that is gone Revit waits
+  minutes before failing. Such files are marked in the browser.
+- **Closed worksets.** A link on a closed workset cannot be reloaded or edited; the result says which workset to open.
+- **Partial permissions.** If you can only see some folders of a project, those folders appear at the top level.
 
 ## Install
 

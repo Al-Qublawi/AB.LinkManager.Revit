@@ -18,9 +18,10 @@ namespace AB.LinkManager.Addin.Diagnostics
     /// Live test of the real code paths inside a running Revit. DEBUG BUILDS ONLY (the csproj drops this
     /// folder from Release). Called from the snippets in tools\revit-bridge.
     ///
-    /// Safety: it never touches a model the user has open. Start() creates its own throwaway workshared
-    /// host in %LOCALAPPDATA%\Temp\ABLinkDev, links ACC models into it, exercises every action, and closes
-    /// it without saving. ACC is only READ.
+    /// Safety: it never touches a model the user has open. Revit links ACC models only into a CLOUD host,
+    /// so Start() opens a cloud model in the background as a local copy, links ACC models into it,
+    /// exercises every action, and closes it WITHOUT syncing or saving - nothing reaches ACC. It also
+    /// checks that a throwaway LOCAL host is refused with a clear message.
     ///
     /// Threading: these methods BLOCK Revit's main thread while they read ACC (GetAwaiter().GetResult()),
     /// so each takes the token once, on the main thread, before any read. A token read from a worker
@@ -68,14 +69,16 @@ namespace AB.LinkManager.Addin.Diagnostics
                     AccProject project = acc.FindProjectByNameAsync(projectName).GetAwaiter().GetResult();
                     if (project == null) return "Project not found: " + projectName;
                     AccFolder folder = acc.FindFolderAsync(project, string.IsNullOrEmpty(folderPath) ? "Project Files" : folderPath).GetAwaiter().GetResult();
-                    if (folder == null) return "Folder not found: " + folderPath;
+                    if (folder == null)
+                        return "Folder not found: " + folderPath + ". Top folders you can see: " +
+                               string.Join(" | ", acc.GetTopFoldersAsync(project).GetAwaiter().GetResult().Select(f => f.Name));
 
                     var watch = Stopwatch.StartNew();
                     List<AccModel> models = acc.GetModelsBelowAsync(folder).GetAwaiter().GetResult();
                     sb.AppendLine(models.Count + " .rvt (" + models.Count(m => m.IsCloudModel) + " cloud models) in " + watch.ElapsedMilliseconds + " ms");
                     foreach (AccModel m in models.Where(m => m.IsCloudModel).OrderByDescending(m => m.RevitVersion).ThenBy(m => m.SizeBytes).Take(max))
                         sb.AppendLine((m.SizeBytes / 1048576.0).ToString("0.0") + " MB  v" + m.VersionNumber + "  R" + m.RevitVersion +
-                                      "  p" + Short(m.ProjectGuid) + " m" + Short(m.ModelGuid) + "  " + m.Folder.Path + " / " + m.Name);
+                                      "  p" + Short(m.ProjectGuid) + " m" + Short(m.ModelGuid) + (m.IsCopy ? "  COPY" : "  orig") + "  " + m.Folder.Path + " / " + m.Name);
                     sb.AppendLine("Revit releases: " + string.Join(", ", models.Where(m => m.IsCloudModel).GroupBy(m => m.RevitVersion).OrderBy(g => g.Key).Select(g => g.Key + "=" + g.Count())));
                     sb.AppendLine("distinct model GUIDs among cloud models: " + models.Where(m => m.IsCloudModel).Select(m => m.ModelGuid).Distinct().Count());
                 }
@@ -176,6 +179,87 @@ namespace AB.LinkManager.Addin.Diagnostics
             return sb.ToString();
         }
 
+        /// <summary>
+        /// How do cloud links expose their identity? Opens a cloud host in the background (never synced),
+        /// prints what each link type answers to the candidate APIs, closes it. Writes explore.txt.
+        /// </summary>
+        public static string ExploreLinks(Autodesk.Revit.ApplicationServices.Application app, string projectName, string hostModel, string linkModel)
+        {
+            var sb = new StringBuilder();
+            Document host = null;
+            try
+            {
+                AccModel h, l;
+                using (AccClient acc = DevClient())
+                {
+                    AccProject project = acc.FindProjectByNameAsync(projectName).GetAwaiter().GetResult();
+                    Func<string, AccModel> find = path =>
+                    {
+                        int slash = path.LastIndexOf('/');
+                        AccFolder folder = acc.FindFolderAsync(project, path.Substring(0, slash)).GetAwaiter().GetResult();
+                        return acc.GetFolderContentsAsync(folder).GetAwaiter().GetResult().Models.First(x => ModelNames.Same(x.Name, path.Substring(slash + 1)));
+                    };
+                    h = find(hostModel);
+                    l = find(linkModel);
+                }
+                var open = new OpenOptions { DetachFromCentralOption = DetachFromCentralOption.DoNotDetach };
+                open.SetOpenWorksetsConfiguration(new WorksetConfiguration(WorksetConfigurationOption.CloseAllWorksets));
+                host = app.OpenDocumentFile(ModelPathUtils.ConvertCloudGUIDsToCloudPath(h.Project.Region, new Guid(h.ProjectGuid), new Guid(h.ModelGuid)), open);
+
+                ElementId cloudId;
+                using (var tx = new Transaction(host, "explore"))
+                {
+                    tx.Start();
+                    LinkLoadResult made = RevitLinkType.Create(host, ModelPathUtils.ConvertCloudGUIDsToCloudPath(l.Project.Region, new Guid(l.ProjectGuid), new Guid(l.ModelGuid)), new RevitLinkOptions(false));
+                    cloudId = made.ElementId;
+                    RevitLinkInstance.Create(host, cloudId, ImportPlacement.Origin);
+                    tx.Commit();
+                    sb.AppendLine("linked " + l.Name + " as cloud link " + cloudId + ": " + made.LoadResult + "  (expected p=" + l.ProjectGuid + " m=" + l.ModelGuid + ")");
+                }
+
+                foreach (RevitLinkType t in new FilteredElementCollector(host).OfClass(typeof(RevitLinkType)).Cast<RevitLinkType>().Where(x => x.Id == cloudId))
+                {
+                    sb.AppendLine("== " + t.Name + "  status=" + t.GetLinkedFileStatus() + " nested=" + t.IsNestedLink + " pathType=" + Try(() => t.PathType.ToString()));
+                    sb.AppendLine("   IsExternalFileReference=" + Try(() => t.IsExternalFileReference().ToString()));
+                    sb.AppendLine("   ExternalFileReference path=" + Try(() => ModelPathUtils.ConvertModelPathToUserVisiblePath(t.GetExternalFileReference().GetPath())));
+                    try
+                    {
+                        foreach (var pair in t.GetExternalResourceReferences())
+                        {
+                            ExternalResourceReference r = pair.Value;
+                            sb.AppendLine("   resource type=" + pair.Key.ToString() + " server=" + r.ServerId + " version=" + Try(() => r.Version) + " inSession=" + Try(() => r.InSessionPath));
+                            foreach (var info in r.GetReferenceInformation()) sb.AppendLine("      " + info.Key + " = " + info.Value);
+                        }
+                    }
+                    catch (Exception ex) { sb.AppendLine("   GetExternalResourceReferences: " + ex.Message); }
+                    sb.AppendLine("   ExternalFileUtils=" + Try(() => ExternalFileUtils.IsExternalFileReference(host, t.Id).ToString()));
+                    foreach (Parameter prm in t.Parameters)
+                        sb.AppendLine("   param " + prm.Definition?.Name + " = " + Try(() => prm.AsValueString() ?? prm.AsString()));
+                    foreach (RevitLinkInstance i in new FilteredElementCollector(host).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>().Where(i => i.GetTypeId() == t.Id).Take(1))
+                    {
+                        sb.AppendLine("   instance linkDoc=" + Try(() =>
+                        {
+                            Document ld = i.GetLinkDocument();
+                            if (ld == null) return "(not loaded)";
+                            ModelPath cp = ld.IsModelInCloud ? ld.GetCloudModelPath() : null;
+                            return ld.Title + (cp == null ? "" : " cloud p=" + cp.GetProjectGUID() + " m=" + cp.GetModelGUID() + " region=" + cp.Region);
+                        }));
+                    }
+                }
+            }
+            catch (Exception ex) { sb.AppendLine("FAILED: " + ex); }
+            finally { try { host?.Close(false); } catch { } }
+            Directory.CreateDirectory(Folder);
+            File.WriteAllText(Path.Combine(Folder, "explore.txt"), sb.ToString());
+            return sb.Length > 4000 ? sb.ToString().Substring(0, 4000) : sb.ToString();
+        }
+
+        private static string Try(Func<string> read)
+        {
+            try { return read(); }
+            catch (Exception ex) { return "(" + ex.GetType().Name + ": " + ex.Message + ")"; }
+        }
+
         /// <summary>An ACC client with a token read now, on the main thread (see the class remarks).</summary>
         private static AccClient DevClient()
         {
@@ -196,19 +280,195 @@ namespace AB.LinkManager.Addin.Diagnostics
             catch (Exception ex) { return "(" + ex.Message + ")"; }
         }
 
+        // ================================================================== the window, off screen
+
+        private static UI.LinkManagerWindow _window;
+
+        /// <summary>Opens the real window for a document, off screen (nothing is clicked, nothing changes).</summary>
+        public static string ShowWindow(Document doc)
+        {
+            Infrastructure.RevitTask.Initialize();
+            AutodeskSession.Initialize();
+            _window?.Close();
+            _window = new UI.LinkManagerWindow(new UIApplication(doc.Application), doc)
+            {
+                WindowStartupLocation = System.Windows.WindowStartupLocation.Manual,
+                Left = -30000,
+                Top = 0,
+                ShowActivated = false
+            };
+            _window.Show();
+            return "Window open off screen for " + doc.Title + ". Render it with RenderWindow after a few seconds.";
+        }
+
+        private static Document _windowHost;
+
+        /// <summary>
+        /// Opens a cloud model in the background (never synced) and the window for it, off screen, then lists
+        /// the models of <paramref name="folder"/> in the Link tab. Follow with DemoAdd and RenderWindow.
+        /// </summary>
+        public static string ShowWindowForCloud(Autodesk.Revit.ApplicationServices.Application app, string projectName, string hostModel, string folder)
+        {
+            AccModel h;
+            using (AccClient acc = DevClient())
+            {
+                AccProject project = acc.FindProjectByNameAsync(projectName).GetAwaiter().GetResult();
+                int slash = hostModel.LastIndexOf('/');
+                AccFolder f = acc.FindFolderAsync(project, hostModel.Substring(0, slash)).GetAwaiter().GetResult();
+                h = acc.GetFolderContentsAsync(f).GetAwaiter().GetResult().Models.First(x => ModelNames.Same(x.Name, hostModel.Substring(slash + 1)));
+            }
+            var open = new OpenOptions { DetachFromCentralOption = DetachFromCentralOption.DoNotDetach };
+            open.SetOpenWorksetsConfiguration(new WorksetConfiguration(WorksetConfigurationOption.CloseAllWorksets));
+            open.SetOpenWorksetsConfiguration(new WorksetConfiguration(WorksetConfigurationOption.OpenAllWorksets)); // as a user works
+            _windowHost = app.OpenDocumentFile(ModelPathUtils.ConvertCloudGUIDsToCloudPath(h.Project.Region, new Guid(h.ProjectGuid), new Guid(h.ModelGuid)), open);
+            string shown = ShowWindow(_windowHost);
+            _demoFolder = folder;
+            return shown;
+        }
+
+        private static string _demoFolder;
+
+        /// <summary>Opens the demo folder in the Link tab, ticks <paramref name="count"/> models and adds them to the list.</summary>
+        public static string DemoAdd(int count)
+        {
+            var tab = (UI.LinkTab)_window.FindName("LinkTab");
+            var browser = (UI.AccBrowser)tab.FindName("Browser");
+            if (_demoFolder != null)
+            {
+                _ = browser.OpenFolderAsync(_demoFolder);
+                _demoFolder = null;
+                return "Opening the folder - call DemoAdd again in a few seconds.";
+            }
+            browser.TickFirst(count);
+            typeof(UI.LinkTab).GetMethod("Add_Click", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(tab, new object[] { null, null });
+            return "ticked and added " + count;
+        }
+
+        /// <summary>
+        /// Reload From ACC on existing LOCAL links of the window's background cloud host: matches them by name
+        /// below <paramref name="folder"/>, reloads them from ACC and checks they kept placement and workset.
+        /// Runs in its own ExternalEvent; writes reloadfrom.txt. The host is never synced.
+        /// </summary>
+        public static string StartReloadFromLocal(string projectName, string folder, string[] linkNames)
+        {
+            if (_windowHost == null) return "Open a cloud host with ShowWindowForCloud first.";
+            AutodeskSession.Initialize();
+            string token = AutodeskSession.GetAccessToken();
+            Document host = _windowHost;
+            _event = ExternalEvent.Create(new Later(() =>
+            {
+                var sb = new StringBuilder();
+                List<LinkInfo> links = LinkCatalog.Read(host).Where(l => l.Source != LinkSource.Cloud && linkNames.Any(n => ModelNames.Same(n, l.Name))).ToList();
+                sb.AppendLine(links.Count + " local link(s) selected: " + string.Join(", ", links.Select(l => l.Name + " [" + l.StateText + ", " + l.Path + "]")));
+                Dictionary<long, string> before = links.ToDictionary(l => l.TypeId, l => Placement(host, l.TypeId) + " ws=" + l.InstanceWorksets);
+
+                List<AccModel> models;
+                using (var acc = new AccClient(() => token, "AB-LinkManager-dev"))
+                {
+                    AccProject project = acc.FindProjectByNameAsync(projectName).GetAwaiter().GetResult();
+                    models = acc.GetModelsBelowAsync(acc.FindFolderAsync(project, folder).GetAwaiter().GetResult()).GetAwaiter().GetResult();
+                }
+                List<ReloadMatch> matches = ReloadMatcher.Match(links.Select(l => l.Name), models);
+                var targets = new List<ReloadTarget>();
+                for (int i = 0; i < links.Count; i++)
+                {
+                    sb.AppendLine("match " + links[i].Name + ": " + matches[i].Summary + (matches[i].Chosen != null ? " -> " + matches[i].Chosen.Folder.Path + (matches[i].Chosen.IsCopy ? " (copy)" : "") : ""));
+                    if (matches[i].Chosen == null) continue;
+                    targets.Add(new ReloadTarget
+                    {
+                        TypeId = links[i].TypeId, LinkName = links[i].Name, NewModelName = matches[i].Chosen.Name,
+                        Region = matches[i].Chosen.Project.Region, ProjectGuid = matches[i].Chosen.ProjectGuid, ModelGuid = matches[i].Chosen.ModelGuid
+                    });
+                }
+
+                var watch = Stopwatch.StartNew();
+                foreach (LinkActionResult r in LinkActions.ReloadFrom(host, HostModel.Read(host), targets)) sb.AppendLine((r.Ok ? "pass  " : "FAIL  ") + r);
+                sb.AppendLine("reload from took " + watch.ElapsedMilliseconds + " ms");
+
+                foreach (LinkInfo after in LinkCatalog.Read(host).Where(l => before.ContainsKey(l.TypeId)))
+                {
+                    string now = Placement(host, after.TypeId) + " ws=" + after.InstanceWorksets;
+                    sb.AppendLine((after.Source == LinkSource.Cloud ? "pass  " : "FAIL  ") + after.Name + " is now " + after.Source + " " + after.StateText + " " + after.Path);
+                    sb.AppendLine((now == before[after.TypeId] ? "pass  " : "FAIL  ") + "  placement and workset kept: " + now + (now == before[after.TypeId] ? "" : " (was " + before[after.TypeId] + ")"));
+                }
+                return sb.ToString();
+            }, "reloadfrom.txt"));
+            return "Raised (" + _event.Raise() + "). Result: " + Path.Combine(Folder, "reloadfrom.txt");
+        }
+
+        private static string Placement(Document doc, long typeId)
+        {
+            RevitLinkInstance i = new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>()
+                .FirstOrDefault(x => Infrastructure.Compat.IdValue(x.GetTypeId()) == typeId);
+            if (i == null) return "(not placed)";
+            XYZ o = i.GetTotalTransform().Origin;
+            return "at (" + o.X.ToString("0.###") + ", " + o.Y.ToString("0.###") + ", " + o.Z.ToString("0.###") + ") pinned=" + i.Pinned;
+        }
+
+        /// <summary>Runs a step in its own ExternalEvent and writes what it returns to a file.</summary>
+        private sealed class Later : IExternalEventHandler
+        {
+            private readonly Func<string> _run;
+            private readonly string _file;
+            public Later(Func<string> run, string file) { _run = run; _file = file; }
+            public string GetName() => "AB Link Manager dev step";
+            public void Execute(UIApplication app)
+            {
+                string text;
+                try { text = _run(); }
+                catch (Exception ex) { text = "FAILED: " + ex; }
+                File.WriteAllText(Path.Combine(Folder, _file), text);
+            }
+        }
+
+        /// <summary>Renders every tab of the open window to PNG files in <paramref name="folder"/>.</summary>
+        public static string RenderWindow(string folder)
+        {
+            if (_window == null) return "No window - call ShowWindow first.";
+            Directory.CreateDirectory(folder);
+            var tabs = (System.Windows.Controls.TabControl)_window.FindName("Tabs");
+            var written = new List<string>();
+            for (int i = 0; i < tabs.Items.Count; i++)
+            {
+                tabs.SelectedIndex = i;
+                _window.UpdateLayout();
+                UI.UiPump.Flush();
+                var root = (System.Windows.FrameworkElement)_window.Content;
+                var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                bmp.Render(root);
+                var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+                string file = Path.Combine(folder, "tab" + i + ".png");
+                using (var stream = File.Create(file)) png.Save(stream);
+                written.Add(file);
+            }
+            tabs.SelectedIndex = 0;
+            var status = (System.Windows.Controls.TextBlock)_window.FindName("StatusText");
+            return "status: " + status?.Text + Environment.NewLine + string.Join(Environment.NewLine, written);
+        }
+
+        public static string CloseWindow()
+        {
+            _window?.Close();
+            _window = null;
+            if (_windowHost != null && _windowHost.IsValidObject) _windowHost.Close(false); // never synced
+            _windowHost = null;
+            return "closed";
+        }
+
         // ================================================================== the live test
 
-        /// <param name="projectName">ACC project to read models from.</param>
-        /// <param name="folderPath">Folder holding both models, e.g. "Project Files/WIP/Arch".</param>
-        /// <param name="modelA">First model (small models make the test quick).</param>
+        /// <param name="projectName">ACC project to read the models from.</param>
+        /// <param name="hostModel">The cloud model to link INTO, "Project Files/.../Name.rvt" - opened in the background, never synced.</param>
+        /// <param name="modelA">First model to link (small models make the test quick).</param>
         /// <param name="modelB">Second model - used for the duplicate check and Reload From.</param>
-        public static string Start(Autodesk.Revit.ApplicationServices.Application app, string projectName, string folderPath, string modelA, string modelB)
+        public static string Start(Autodesk.Revit.ApplicationServices.Application app, string projectName, string hostModel, string modelA, string modelB)
         {
             Directory.CreateDirectory(Folder);
             File.WriteAllText(ReportPath, "running since " + DateTime.Now.ToString("HH:mm:ss") + Environment.NewLine);
             AutodeskSession.Initialize();
             string token = AutodeskSession.GetAccessToken(); // on the main thread, before the test blocks it
-            _event = ExternalEvent.Create(new Handler(token, projectName, folderPath, modelA, modelB));
+            _event = ExternalEvent.Create(new Handler(token, projectName, hostModel, modelA, modelB));
             ExternalEventRequest r = _event.Raise();
             return "Raised (" + r + "). Report: " + ReportPath;
         }
@@ -257,38 +517,45 @@ namespace AB.LinkManager.Addin.Diagnostics
                 "AB Link Manager live test - Revit " + _app.VersionNumber + " (" + _app.SubVersionNumber + ")" + Environment.NewLine +
                 (_failed == 0 ? "ALL PASSED" : _failed + " FAILED") + " (" + _passed + " passed)" + Environment.NewLine + Environment.NewLine + _log;
 
-            public void All(string token, string projectName, string folderPath, string nameA, string nameB)
+            public void All(string token, string projectName, string hostModel, string nameA, string nameB)
             {
                 Info("cloud regions in this Revit: " + CloudRegions());
 
-                // ---- ACC: straight to the folder by its path, no tree walk
-                AccModel a, b;
+                // ---- ACC: each model straight by its folder path, no tree walk
+                AccModel hostFile, a, b;
                 using (var acc = new AccClient(() => token, "AB-LinkManager-dev"))
                 {
                     AccProject project = acc.FindProjectByNameAsync(projectName).GetAwaiter().GetResult();
                     Check(project != null, "ACC project found: " + projectName + (project != null ? " (hub " + project.HubName + ", region " + project.Region + ")" : ""));
                     if (project == null) return;
-
-                    a = FindModel(acc, project, folderPath, nameA);
-                    b = FindModel(acc, project, folderPath, nameB);
-                    Check(a != null && b != null, "test models found: " + nameA + ", " + nameB);
-                    if (a == null || b == null) return;
-                    Info("A: " + a.Name + " v" + a.VersionNumber + " Revit " + a.RevitVersion + " " + a.VersionId);
-                    Info("B: " + b.Name + " v" + b.VersionNumber + " Revit " + b.RevitVersion);
+                    hostFile = FindModel(acc, project, null, hostModel);
+                    a = FindModel(acc, project, null, nameA);
+                    b = FindModel(acc, project, null, nameB);
+                    Check(hostFile != null && a != null && b != null, "host and test models found on ACC");
+                    if (hostFile == null || a == null || b == null) return;
+                    foreach (AccModel m in new[] { hostFile, a, b })
+                        Info(m.Name + " v" + m.VersionNumber + " Revit " + m.RevitVersion + (m.IsCopy ? " (copy - links its original)" : ""));
                 }
 
-                // ---- throwaway workshared host
-                string hostPath = Path.Combine(Folder, "host-" + DateTime.Now.ToString("HHmmss") + ".rvt");
-                _host = _app.NewProjectDocument(UnitSystem.Metric);
-                _host.SaveAs(hostPath, new SaveAsOptions { OverwriteExistingFile = true });
-                _host.EnableWorksharing("Shared Levels and Grids", "Workset1");
-                var asCentral = new SaveAsOptions { OverwriteExistingFile = true, MaximumBackups = 1 };
-                asCentral.SetWorksharingOptions(new WorksharingSaveAsOptions { SaveAsCentral = true });
-                _host.SaveAs(hostPath, asCentral);
-                Check(_host.IsWorkshared, "throwaway workshared host created: " + hostPath);
+                // ---- a LOCAL host is refused with a clear message (Revit's own rule)
+                Document local = _app.NewProjectDocument(UnitSystem.Metric);
+                try
+                {
+                    var probe = new List<LinkRequest> { Request(a, new LinkOptions()) };
+                    LinkCreator.Link(local, HostModel.Read(local), probe, new LinkOptions(), r => { }, () => false);
+                    Check(probe[0].Outcome == LinkOutcome.Failed && probe[0].Message == HostModel.NeedsCloudHost, "local host refused: " + probe[0].Message);
+                }
+                finally { local.Close(false); }
 
+                // ---- the cloud host, opened in the background as a local copy (never synced)
+                var watchOpen = Stopwatch.StartNew();
+                ModelPath hostPath = ModelPathUtils.ConvertCloudGUIDsToCloudPath(hostFile.Project.Region, new Guid(hostFile.ProjectGuid), new Guid(hostFile.ModelGuid));
+                var open = new OpenOptions { DetachFromCentralOption = DetachFromCentralOption.DoNotDetach };
+                open.SetOpenWorksetsConfiguration(new WorksetConfiguration(WorksetConfigurationOption.CloseAllWorksets));
+                _host = _app.OpenDocumentFile(hostPath, open);
                 HostModel host = HostModel.Read(_host);
-                Info("region for a model in a '" + a.Project.Region + "' hub: " + host.RegionFor(a.Project.Region) + "; host Revit " + host.RevitVersion);
+                Check(host.IsCloud && host.IsWorkshared, "cloud host opened in " + watchOpen.ElapsedMilliseconds + " ms: " +
+                      ModelPathUtils.ConvertModelPathToUserVisiblePath(hostPath) + " (region " + host.CloudRegion + ", " + LinkCatalog.Read(_host).Count + " existing links)");
 
                 // ---- link both with a workset pattern
                 var options = new LinkOptions { WorksetMode = WorksetMode.Pattern, WorksetPattern = "Z-Link-{Part1}-{FileName}", Pin = true, Placement = LinkPlacement.InternalOrigin };
@@ -299,8 +566,8 @@ namespace AB.LinkManager.Addin.Diagnostics
                 foreach (LinkRequest r in requests) Check(r.Outcome == LinkOutcome.Linked, "linked " + r.Name + " -> " + r.Outcome + ": " + r.Message + Warnings(r));
                 Info("linking took " + watchLink.ElapsedMilliseconds + " ms; progress callbacks: " + progressCalls + " (expected 4)");
 
-                List<LinkInfo> links = LinkCatalog.Read(_host);
-                Check(links.Count == 2, "catalog shows 2 links (got " + links.Count + ")");
+                List<LinkInfo> links = LinkCatalog.Read(_host).Where(l => requests.Any(r => l.IsCloudModel(r.ProjectGuid, r.ModelGuid))).ToList();
+                Check(links.Count == 2, "catalog shows the 2 new links (got " + links.Count + ")");
                 foreach (LinkRequest r in requests)
                 {
                     LinkInfo l = links.FirstOrDefault(x => x.IsCloudModel(r.ProjectGuid, r.ModelGuid));
@@ -310,7 +577,6 @@ namespace AB.LinkManager.Addin.Diagnostics
                     Check(WorksetNames.Comparer.Equals(l.InstanceWorksets, r.Workset), r.Name + ": instance workset '" + l.InstanceWorksets + "' == '" + r.Workset + "'");
                     Info(r.Name + ": type workset = " + l.Workset + ", link name = " + l.Name);
                     Check(l.PinnedCount == 1 && !l.Attachment, r.Name + ": pinned, overlay");
-                    VersionUrnOf(l);
                 }
 
                 // ---- duplicate
@@ -323,11 +589,12 @@ namespace AB.LinkManager.Addin.Diagnostics
 
                 // ---- edits (one Undo each)
                 Results("unpin", LinkActions.SetPinned(_host, ids, false));
-                Check(LinkCatalog.Read(_host).All(l => l.PinnedCount == 0), "all unpinned");
+                Check(Ours(ids).All(l => l.PinnedCount == 0), "both unpinned");
                 Results("attachment", LinkActions.SetAttachment(_host, ids, true));
-                Check(LinkCatalog.Read(_host).All(l => l.Attachment), "all attachment");
+                Check(Ours(ids).All(l => l.Attachment), "both attachment");
                 Results("workset", LinkActions.SetWorkset(_host, ids, "Links - test"));
-                Check(LinkCatalog.Read(_host).All(l => l.InstanceWorksets == "Links - test" && l.Workset == "Links - test"), "type + instances on 'Links - test'");
+                // The type follows too, unless Revit refuses it (a link of the same name exists) - then the result says so.
+                Check(Ours(ids).All(l => l.InstanceWorksets == "Links - test"), "placed links on 'Links - test' (types: " + string.Join(", ", Ours(ids).Select(l => l.Workset)) + ")");
 
                 // ---- load family (outside transactions)
                 Results("reload", LinkActions.Reload(_host, new[] { linkA.TypeId }));
@@ -340,7 +607,14 @@ namespace AB.LinkManager.Addin.Diagnostics
                 Results("reload after unload-for-me", LinkActions.Reload(_host, new[] { linkA.TypeId }));
                 Info("A after reload: " + State(linkA.TypeId));
 
-                // ---- Reload From: A -> B, then back
+                // ---- Reload From: while B is still linked, Revit refuses (a model loads once) - said up front
+                List<LinkActionResult> refused = LinkActions.ReloadFrom(_host, host, new[] { Target(linkA, b) });
+                Check(!refused[0].Ok && refused[0].Message.Contains("already linked"), "reload A from B while B is linked is refused clearly: " + refused[0].Message);
+
+                // ---- remove B, then Reload From: A -> B, and back
+                LinkInfo linkB = links.First(l => l.IsCloudModel(b.ProjectGuid, b.ModelGuid));
+                Results("remove B", LinkActions.Remove(_host, new[] { linkB.TypeId }));
+                ids.Remove(linkB.TypeId);
                 Results("reload A from B", LinkActions.ReloadFrom(_host, host, new[] { Target(linkA, b) }));
                 LinkInfo afterSwap = LinkCatalog.Read(_host).First(l => l.TypeId == linkA.TypeId);
                 Check(afterSwap.IsCloudModel(b.ProjectGuid, b.ModelGuid), "A's link now points at B (" + afterSwap.Name + ", " + afterSwap.Path + ")");
@@ -349,14 +623,14 @@ namespace AB.LinkManager.Addin.Diagnostics
 
                 // ---- remove
                 Results("remove", LinkActions.Remove(_host, ids));
-                Check(LinkCatalog.Read(_host).Count == 0, "all links removed");
+                Check(Ours(ids).Count == 0, "links removed");
             }
 
             /// <summary>"Name.rvt" in folderPath, or "Folder/Sub/Name.rvt" relative to Project Files.</summary>
             private AccModel FindModel(AccClient acc, AccProject project, string folderPath, string model)
             {
                 int slash = model.LastIndexOf('/');
-                string folder = slash < 0 ? folderPath : model.Substring(0, slash);
+                string folder = slash < 0 ? folderPath ?? "Project Files" : model.Substring(0, slash);
                 string name = slash < 0 ? model : model.Substring(slash + 1);
                 var watch = Stopwatch.StartNew();
                 AccFolder f = acc.FindFolderAsync(project, folder).GetAwaiter().GetResult();
@@ -379,6 +653,8 @@ namespace AB.LinkManager.Addin.Diagnostics
                 Region = to.Project.Region, ProjectGuid = to.ProjectGuid, ModelGuid = to.ModelGuid
             };
 
+            private List<LinkInfo> Ours(List<long> ids) => LinkCatalog.Read(_host).Where(l => ids.Contains(l.TypeId)).ToList();
+
             private LinkState State(long typeId) => LinkCatalog.Read(_host).First(l => l.TypeId == typeId).State;
 
             private void Results(string what, List<LinkActionResult> results)
@@ -388,26 +664,12 @@ namespace AB.LinkManager.Addin.Diagnostics
 
             private static string Warnings(LinkRequest r) => r.Warnings.Count == 0 ? "" : " [warnings: " + string.Join(" / ", r.Warnings) + "]";
 
-            /// <summary>Does a cloud link's path say WHICH version is loaded? (decides an "out of date" column)</summary>
-            private void VersionUrnOf(LinkInfo l)
-            {
-                try
-                {
-                    var type = (RevitLinkType)_host.GetElement(Infrastructure.Compat.ToId(l.TypeId));
-                    ModelPath p = type.GetExternalFileReference().GetPath();
-                    // Documented, but not public in the API assembly - probed by reflection, test only.
-                    MethodInfo m = typeof(ModelPath).GetMethod("GetVersionUrn", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                    Info(l.Name + ": GetVersionUrn() = " + (m == null ? "(no such method)" : "'" + m.Invoke(p, null) + "'"));
-                }
-                catch (Exception ex) { Info(l.Name + ": GetVersionUrn failed: " + ex.Message); }
-            }
-
             public void CloseHost()
             {
                 try
                 {
                     if (_host != null && _host.IsValidObject) _host.Close(false);
-                    Info("throwaway host closed without saving");
+                    Info("host closed without syncing or saving");
                 }
                 catch (Exception ex) { Fail("closing the host: " + ex.Message); }
             }

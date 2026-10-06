@@ -51,7 +51,7 @@
 
         <DataGrid x:Name="ModelGrid" IsReadOnly="True">
           <DataGrid.Columns>
-            <DataGridTextColumn Header="Model" Binding="{Binding Name}" Width="2*" />
+            <DataGridTextColumn Header="Model" Binding="{Binding Name}" Width="3*" ElementStyle="{StaticResource TrimmedCell}" />
             <DataGridTextColumn Header="ACC project" Binding="{Binding ProjectName}" Width="*" />
             <DataGridTextColumn Header="Workset" Binding="{Binding Workset}" Width="2*" />
             <DataGridTextColumn Header="In this model" Binding="{Binding StateText}" Width="2*">

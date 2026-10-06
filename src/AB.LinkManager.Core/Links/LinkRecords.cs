@@ -30,6 +30,10 @@ namespace AB.LinkManager.Core
         public string ProjectGuid { get; set; } = string.Empty;
         public string ModelGuid { get; set; } = string.Empty;
 
+        /// <summary>APS ids of the linked file (cloud links only): its ACC project and item.</summary>
+        public string AccProjectId { get; set; } = string.Empty;
+        public string AccItemId { get; set; } = string.Empty;
+
         /// <summary>Workset of the link type (Revit keeps instances on their own worksets; see InstanceWorksets).</summary>
         public string Workset { get; set; } = string.Empty;
 

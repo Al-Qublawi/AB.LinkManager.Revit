@@ -48,30 +48,15 @@ namespace AB.LinkManager.Addin.Revit
                 PinnedCount = placed.Count(i => i.Pinned)
             };
 
-            ModelPath path = null;
-            try { path = type.GetExternalFileReference()?.GetPath(); }
-            catch (Exception ex) { Log.Warn("Path of " + type.Name + " not read: " + ex.Message); }
-
-            if (path != null && !path.Empty)
-            {
-                info.Path = ModelPathUtils.ConvertModelPathToUserVisiblePath(path);
-                if (path.CloudPath)
-                {
-                    info.Source = LinkSource.Cloud;
-                    info.Region = path.Region ?? string.Empty;
-                    info.ProjectGuid = path.GetProjectGUID().ToString();
-                    info.ModelGuid = path.GetModelGUID().ToString();
-                }
-                else
-                {
-                    info.Source = path.ServerPath ? LinkSource.Server : LinkSource.Local;
-                }
-            }
+            if (type.IsExternalFileReference()) ReadFilePath(type, info);
+            else ReadCloudIdentity(type, info);
 
             if (doc.IsWorkshared)
             {
                 WorksetTable table = doc.GetWorksetTable();
                 info.Workset = table.GetWorkset(type.WorksetId)?.Name ?? string.Empty;
+                // Revit reports such a link as plain "Unloaded"; say why - nothing can be done to it until the workset is open.
+                if (table.GetWorkset(type.WorksetId)?.IsOpen == false) info.State = LinkState.InClosedWorkset;
                 info.InstanceWorksets = string.Join("; ", placed
                     .Select(i => table.GetWorkset(i.WorksetId)?.Name)
                     .Where(n => !string.IsNullOrEmpty(n))
@@ -80,6 +65,50 @@ namespace AB.LinkManager.Addin.Revit
             }
             return info;
         }
+
+        /// <summary>Local and Revit Server links: an ordinary external file reference.</summary>
+        private static void ReadFilePath(RevitLinkType type, LinkInfo info)
+        {
+            ModelPath path = null;
+            try { path = type.GetExternalFileReference()?.GetPath(); }
+            catch (Exception ex) { Log.Warn("Path of " + type.Name + " not read: " + ex.Message); }
+            if (path == null || path.Empty) return;
+
+            info.Path = ModelPathUtils.ConvertModelPathToUserVisiblePath(path);
+            info.Source = path.ServerPath ? LinkSource.Server : LinkSource.Local;
+        }
+
+        /// <summary>
+        /// Cloud (ACC) links are NOT external file references - GetExternalFileReference throws "This Element
+        /// does not represent an external file". Their identity is in the external resource reference
+        /// (checked live, Revit 2026.5): InSessionPath "Autodesk Docs://Project/Folder/Model.rvt" and the
+        /// reference information LinkedModelProjectId, LinkedModelModelId, LinkedModelRegion,
+        /// ForgeDmProjectId and ForgeDmItemUrn.
+        /// </summary>
+        private static void ReadCloudIdentity(RevitLinkType type, LinkInfo info)
+        {
+            try
+            {
+                foreach (KeyValuePair<ExternalResourceType, ExternalResourceReference> pair in type.GetExternalResourceReferences())
+                {
+                    IDictionary<string, string> data = pair.Value.GetReferenceInformation();
+                    if (!data.TryGetValue("LinkedModelModelId", out string modelGuid)) continue;
+
+                    info.Source = LinkSource.Cloud;
+                    info.ModelGuid = modelGuid;
+                    info.ProjectGuid = Value(data, "LinkedModelProjectId");
+                    info.Region = Value(data, "LinkedModelRegion");
+                    info.AccProjectId = Value(data, "ForgeDmProjectId");
+                    info.AccItemId = Value(data, "ForgeDmItemUrn");
+                    info.Path = pair.Value.InSessionPath ?? string.Empty;
+                    return;
+                }
+            }
+            catch (Exception ex) { Log.Warn("Cloud identity of " + type.Name + " not read: " + ex.Message); }
+        }
+
+        private static string Value(IDictionary<string, string> data, string key) =>
+            data.TryGetValue(key, out string value) ? value ?? string.Empty : string.Empty;
 
         private static LinkState StateOf(RevitLinkType type)
         {
