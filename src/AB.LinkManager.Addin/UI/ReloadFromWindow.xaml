@@ -1,0 +1,73 @@
+<Window x:Class="AB.LinkManager.Addin.UI.ReloadFromWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:AB.LinkManager.Addin.UI"
+        Title="Reload From ACC" Width="1200" Height="720" MinWidth="900" MinHeight="500"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" FontSize="12" Background="White">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Theme.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Window.Resources>
+
+  <DockPanel Margin="14">
+    <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,10">
+      <Run FontWeight="SemiBold">1.</Run> Select the ACC folder that holds the models to load (its subfolders are searched too) and press
+      <Run FontWeight="SemiBold">Find matches</Run>. Links are matched to models of the same name.
+      <LineBreak />
+      <Run FontWeight="SemiBold">2.</Run> Check each row. Where the name differs, highlight the link here and the model on the left, then press
+      <Run FontWeight="SemiBold">Use highlighted model</Run>.
+    </TextBlock>
+
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+      <Button DockPanel.Dock="Right" Content="Cancel" IsCancel="True" MinWidth="90" Margin="0" />
+      <Button DockPanel.Dock="Right" x:Name="ReloadButton" Style="{StaticResource Primary}" Content="Reload" Click="Reload_Click" MinWidth="150" />
+      <TextBlock Style="{StaticResource Hint}" VerticalAlignment="Center"
+                 Text="Revit clears its Undo history when links are reloaded. Each link keeps its placement, workset and the worksets it had open." />
+    </DockPanel>
+
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="5*" />
+        <ColumnDefinition Width="8" />
+        <ColumnDefinition Width="4*" />
+      </Grid.ColumnDefinitions>
+
+      <ui:AccBrowser x:Name="Browser" Grid.Column="0" />
+      <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="Transparent" />
+
+      <DockPanel Grid.Column="2">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
+          <Button Content="Find matches" Click="FindMatches_Click" Style="{StaticResource Primary}" Margin="0,0,6,0" Padding="10,4" />
+          <Button Content="Use highlighted model" Click="UseHighlighted_Click" />
+          <Button Content="Skip" Click="Skip_Click" ToolTip="Leave the highlighted links as they are." />
+        </StackPanel>
+
+        <DataGrid x:Name="MatchGrid" SelectionMode="Extended" RowHeight="28">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Link" Binding="{Binding LinkName}" Width="2*" IsReadOnly="True" />
+            <DataGridTemplateColumn Header="Reload from" Width="3*">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <ComboBox ItemsSource="{Binding Candidates}" SelectedItem="{Binding Chosen, UpdateSourceTrigger=PropertyChanged}" Margin="1">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate>
+                        <TextBlock>
+                          <Run Text="{Binding Name, Mode=OneWay}" />
+                          <Run Text="{Binding Folder.Path, Mode=OneWay, StringFormat='   ({0})'}" Foreground="#57606A" />
+                        </TextBlock>
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTextColumn Header="Note" Binding="{Binding Note}" Width="2*" IsReadOnly="True" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </DockPanel>
+    </Grid>
+  </DockPanel>
+</Window>

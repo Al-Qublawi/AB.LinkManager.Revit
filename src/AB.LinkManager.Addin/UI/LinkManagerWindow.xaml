@@ -1,0 +1,49 @@
+<Window x:Class="AB.LinkManager.Addin.UI.LinkManagerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:AB.LinkManager.Addin.UI"
+        Title="AB Link Manager" Width="1240" Height="780" MinWidth="980" MinHeight="600"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        FontFamily="Segoe UI" FontSize="12" Background="#F6F8FA">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Theme.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Window.Resources>
+
+  <DockPanel>
+    <!-- Header: product, the model links go into, and its ACC project -->
+    <Border DockPanel.Dock="Top" Background="{StaticResource Navy}" Padding="16,10">
+      <Grid>
+        <StackPanel>
+          <TextBlock Text="AB Link Manager" Foreground="White" FontSize="17" FontWeight="SemiBold" />
+          <TextBlock x:Name="HostText" Foreground="#B6C2D0" Margin="0,2,0,0" Text="Reading the model..." />
+        </StackPanel>
+        <TextBlock x:Name="VersionText" HorizontalAlignment="Right" VerticalAlignment="Top" Foreground="#8696A8" />
+      </Grid>
+    </Border>
+
+    <!-- Status bar: what is happening, Stop for long batches, and the credits -->
+    <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="12,6">
+      <DockPanel>
+        <Button x:Name="StopButton" DockPanel.Dock="Right" Content="Stop after this model" Visibility="Collapsed" Click="Stop_Click" Margin="8,0,0,0" />
+        <TextBlock x:Name="CreditsText" DockPanel.Dock="Right" Foreground="{StaticResource Muted}" FontSize="11" VerticalAlignment="Center" Margin="12,0,0,0" />
+        <TextBlock x:Name="StatusText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="Ready." />
+      </DockPanel>
+    </Border>
+
+    <TabControl x:Name="Tabs" Margin="10" Padding="10" Background="White">
+      <TabItem Header="  Link from ACC  ">
+        <ui:LinkTab x:Name="LinkTab" />
+      </TabItem>
+      <TabItem Header="  Manage Links  ">
+        <ui:ManageTab x:Name="ManageTab" />
+      </TabItem>
+      <TabItem Header="  Presets  ">
+        <ui:PresetsTab x:Name="PresetsTab" />
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</Window>

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Everything AB Link Manager does without Revit, so it can be tested with  dotnet run  and reused
+    by other tools:
+
+      Acc\        Autodesk Construction Cloud (APS Data Management) client and its data classes.
+      Json.cs     A small JSON reader/writer - no package, so nothing extra ships beside Revit 2022-2024
+                  (a System.Text.Json DLL there can clash with the copy another add-in loaded).
+      Links\      Workset name patterns, link presets, name matching for "Reload From".
+      Csv.cs      Excel-safe CSV reports.
+
+    No dependencies beyond netstandard2.0, which .NET Framework 4.8, .NET 8 and .NET 10 all load.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <RootNamespace>AB.LinkManager.Core</RootNamespace>
+    <AssemblyName>AB.LinkManager.Core</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AB.LinkManager.Core.Tests" />
+  </ItemGroup>
+
+</Project>

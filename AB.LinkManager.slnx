@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AB.LinkManager.Core/AB.LinkManager.Core.csproj" />
+    <Project Path="src/AB.LinkManager.Addin/AB.LinkManager.Addin.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AB.LinkManager.Core.Tests/AB.LinkManager.Core.Tests.csproj" />
+  </Folder>
+</Solution>

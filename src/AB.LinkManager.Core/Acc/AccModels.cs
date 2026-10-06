@@ -1,0 +1,112 @@
+using System;
+using System.Collections.Generic;
+
+namespace AB.LinkManager.Core.Acc
+{
+    // Plain data read from Autodesk Platform Services (APS) Data Management. No UI state lives here:
+    // windows wrap these in their own view models, so the same classes serve any tool.
+
+    /// <summary>An ACC / BIM 360 account ("hub").</summary>
+    public sealed class AccHub
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+
+        /// <summary>APS data region, e.g. "US" or "EMEA".</summary>
+        public string Region { get; set; }
+
+        public override string ToString() => Name ?? Id ?? "(hub)";
+    }
+
+    public sealed class AccProject
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+        public string HubId { get; set; }
+        public string HubName { get; set; }
+        public string Region { get; set; }
+
+        public override string ToString() => Name ?? Id ?? "(project)";
+    }
+
+    public sealed class AccFolder
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+        public AccProject Project { get; set; }
+
+        /// <summary>Null for a top folder such as "Project Files".</summary>
+        public AccFolder Parent { get; set; }
+
+        /// <summary>"Project Files / Design / Arch" - for display and reports.</summary>
+        public string Path => Parent == null ? Name ?? string.Empty : Parent.Path + " / " + (Name ?? string.Empty);
+
+        public override string ToString() => Name ?? Id ?? "(folder)";
+    }
+
+    /// <summary>A .rvt file in ACC, as its latest ("tip") version describes it.</summary>
+    public sealed class AccModel
+    {
+        public string ItemId { get; set; }
+
+        /// <summary>The tip version's id (a URN), e.g. "urn:adsk.wipprod:fs.file:vf.abc?version=7".</summary>
+        public string VersionId { get; set; }
+
+        public int VersionNumber { get; set; }
+
+        /// <summary>File name with extension, e.g. "PRJ-ZZ-XX-M3-A-0001.rvt".</summary>
+        public string Name { get; set; }
+
+        public long SizeBytes { get; set; }
+        public DateTime ModifiedUtc { get; set; }
+        public string ModifiedBy { get; set; }
+
+        /// <summary>
+        /// Revit cloud model identity (attributes.extension.data). Present only for Revit Cloud
+        /// Worksharing / cloud models; a .rvt simply uploaded to ACC has neither and cannot be linked
+        /// as a cloud model.
+        /// </summary>
+        public string ProjectGuid { get; set; }
+        public string ModelGuid { get; set; }
+
+        public AccFolder Folder { get; set; }
+        public AccProject Project => Folder?.Project;
+
+        public bool IsCloudModel => Guid.TryParse(ProjectGuid, out _) && Guid.TryParse(ModelGuid, out _);
+
+        /// <summary>The name without ".rvt" - what Revit calls the link.</summary>
+        public string Title => ModelNames.Normalize(Name);
+
+        public override string ToString() => Name ?? ItemId ?? "(model)";
+    }
+
+    /// <summary>One page-merged listing of a folder.</summary>
+    public sealed class AccFolderContents
+    {
+        public List<AccFolder> Folders { get; } = new List<AccFolder>();
+
+        /// <summary>Every .rvt in the folder, cloud model or not (check IsCloudModel).</summary>
+        public List<AccModel> Models { get; } = new List<AccModel>();
+    }
+
+    /// <summary>A version of an item, as the versions endpoint reports it.</summary>
+    public sealed class AccVersion
+    {
+        public string Id { get; set; }
+        public string ItemId { get; set; }
+        public int VersionNumber { get; set; }
+        public DateTime ModifiedUtc { get; set; }
+    }
+
+    /// <summary>A readable failure talking to ACC - shown to the user as is.</summary>
+    public sealed class AccException : Exception
+    {
+        public AccException(string message, int statusCode = 0, Exception inner = null) : base(message, inner)
+        {
+            StatusCode = statusCode;
+        }
+
+        /// <summary>HTTP status, or 0 when the request never got an answer.</summary>
+        public int StatusCode { get; }
+    }
+}

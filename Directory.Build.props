@@ -1,0 +1,42 @@
+<Project>
+
+  <!--
+    Shared MSBuild settings for AB Link Manager.
+
+      AB.LinkManager.Core        netstandard2.0   Revit-free: ACC (APS) client, JSON, workset name patterns,
+                                                  link presets, name matching, CSV. Reusable outside Revit.
+      AB.LinkManager.Addin       net48            Revit 2022 - 2024
+                                 net8.0-windows   Revit 2025 - 2026
+                                 net10.0-windows  Revit 2027
+      AB.LinkManager.Core.Tests  net8.0           dotnet run - no Revit needed.
+
+    Version history: 1.x was Zhequan Zhang's "BIM Link Manager". 2.0 is the first AB Link Manager;
+    its installer upgrades a 1.x install in place, so the version must stay above 1.1.0.
+  -->
+
+  <PropertyGroup>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <Company>Abdullah Lotfy</Company>
+    <Authors>Zhequan Zhang; Abdullah Lotfy</Authors>
+    <Product>AB Link Manager</Product>
+    <Version>2.0.0</Version>
+    <FileVersion>2.0.0.0</FileVersion>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
+    <Copyright>Copyright (c) 2026 Zhequan Zhang; Copyright (c) 2026 Abdullah Lotfy</Copyright>
+    <PackageProjectUrl>https://www.linkedin.com/in/abdullahalqublawi/</PackageProjectUrl>
+    <NoWarn>$(NoWarn);CS1591;NU1701;MSB3277;CA1416</NoWarn>
+    <ErrorReport>none</ErrorReport>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <DebugType>portable</DebugType>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <RevitProgramRoot Condition="'$(RevitProgramRoot)' == ''">C:\Program Files\Autodesk</RevitProgramRoot>
+  </PropertyGroup>
+
+</Project>

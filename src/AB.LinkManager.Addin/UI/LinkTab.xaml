@@ -1,0 +1,112 @@
+<UserControl x:Class="AB.LinkManager.Addin.UI.LinkTab"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:AB.LinkManager.Addin.UI">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Theme.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="3*" MinWidth="420" />
+      <ColumnDefinition Width="8" />
+      <ColumnDefinition Width="2*" MinWidth="400" />
+    </Grid.ColumnDefinitions>
+
+    <!-- Left: find and tick models -->
+    <DockPanel Grid.Column="0">
+      <TextBlock DockPanel.Dock="Top" Style="{StaticResource Heading}" Text="1. Tick the models to link" />
+      <ui:AccBrowser x:Name="Browser" />
+    </DockPanel>
+
+    <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="Transparent" />
+
+    <!-- Right: the list to link, how to link, and the run -->
+    <DockPanel Grid.Column="2">
+      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+        <Button x:Name="AddButton" DockPanel.Dock="Right" Content="Add ticked to the list" Click="Add_Click" Margin="0" Style="{StaticResource Primary}" />
+        <TextBlock Style="{StaticResource Heading}" Text="2. Models to link" VerticalAlignment="Center" Margin="0" />
+      </DockPanel>
+
+      <!-- How to link -->
+      <Border DockPanel.Dock="Bottom" Style="{StaticResource Panel}" Margin="0,8,0,0">
+        <StackPanel>
+          <TextBlock Style="{StaticResource Heading}" Text="3. How to link" />
+
+          <Grid Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="90" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Positioning" VerticalAlignment="Center" />
+            <ComboBox x:Name="PlacementBox" Grid.Column="1" SelectionChanged="Options_Changed" />
+          </Grid>
+
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+            <TextBlock Text="Reference" Width="90" VerticalAlignment="Center" />
+            <RadioButton x:Name="OverlayRadio" Content="Overlay" GroupName="Ref" Margin="0,0,14,0" VerticalAlignment="Center" Checked="Options_Changed" />
+            <RadioButton x:Name="AttachmentRadio" Content="Attachment" GroupName="Ref" Margin="0,0,20,0" VerticalAlignment="Center" Checked="Options_Changed" />
+            <CheckBox x:Name="PinBox" Content="Pin the placed links" VerticalAlignment="Center" Click="Options_Changed" />
+          </StackPanel>
+
+          <StackPanel x:Name="WorksetPanel">
+            <TextBlock Text="Workset" Margin="0,0,0,4" />
+            <RadioButton x:Name="ActiveRadio" GroupName="Ws" Margin="0,0,0,4" Checked="Options_Changed" Content="The active workset" />
+            <DockPanel Margin="0,0,0,4">
+              <RadioButton x:Name="NamedRadio" GroupName="Ws" Content="One workset for all:" Width="150" VerticalAlignment="Center" Checked="Options_Changed" />
+              <ComboBox x:Name="NamedBox" IsEditable="True" LostFocus="Options_Changed" SelectionChanged="Options_Changed"
+                        ToolTip="Pick an existing workset or type a new name - it is created when you link." />
+            </DockPanel>
+            <DockPanel>
+              <RadioButton x:Name="PatternRadio" GroupName="Ws" Content="A workset per link:" Width="150" VerticalAlignment="Center" Checked="Options_Changed" />
+              <Button DockPanel.Dock="Right" Content="Default" Click="DefaultPattern_Click" Margin="4,0,0,0" Padding="6,2"
+                      ToolTip="Back to Z-Link-RVT-{FileName}" />
+              <TextBox x:Name="PatternBox" TextChanged="PatternBox_TextChanged" FontFamily="Consolas" />
+            </DockPanel>
+            <WrapPanel x:Name="TokenPanel" Margin="150,4,0,0" />
+            <TextBlock x:Name="PatternPreview" Style="{StaticResource Hint}" Margin="150,2,0,0" />
+            <TextBlock x:Name="PatternProblem" Style="{StaticResource Problem}" Margin="150,2,0,0" />
+          </StackPanel>
+          <TextBlock x:Name="NotWorksharedText" Style="{StaticResource Hint}" Visibility="Collapsed"
+                     Text="This model is not workshared, so links go into the model without a workset." />
+
+          <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+            <Button x:Name="LinkButton" Style="{StaticResource Primary}" Content="Link" Click="Link_Click" MinWidth="140" />
+            <Button Content="Save as preset..." Click="SavePreset_Click" />
+            <Button Content="Export report..." Click="Export_Click" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <DockPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
+        <Button DockPanel.Dock="Right" Content="Clear list" Click="Clear_Click" Margin="0" />
+        <Button DockPanel.Dock="Right" Content="Remove selected" Click="RemoveSelected_Click" />
+        <TextBlock x:Name="QueueText" Style="{StaticResource Hint}" VerticalAlignment="Center"
+                   Text="Double-click a workset to type a different one for that model." />
+      </DockPanel>
+
+      <DataGrid x:Name="QueueGrid" KeyDown="QueueGrid_KeyDown">
+        <DataGrid.Columns>
+          <DataGridTextColumn Header="Model" Binding="{Binding Name}" Width="2*" IsReadOnly="True" />
+          <DataGridTextColumn Header="Workset" Binding="{Binding Workset, UpdateSourceTrigger=LostFocus}" Width="2*" />
+          <DataGridTextColumn Header="Result" Binding="{Binding ResultText}" Width="2*" IsReadOnly="True">
+            <DataGridTextColumn.ElementStyle>
+              <Style TargetType="TextBlock">
+                <Setter Property="ToolTip" Value="{Binding ResultDetail}" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding Outcome}" Value="Linked"><Setter Property="Foreground" Value="#1A7F37" /></DataTrigger>
+                  <DataTrigger Binding="{Binding Outcome}" Value="Failed"><Setter Property="Foreground" Value="#CF222E" /></DataTrigger>
+                  <DataTrigger Binding="{Binding Outcome}" Value="Running"><Setter Property="FontWeight" Value="SemiBold" /></DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </DataGridTextColumn.ElementStyle>
+          </DataGridTextColumn>
+        </DataGrid.Columns>
+      </DataGrid>
+    </DockPanel>
+  </Grid>
+</UserControl>
