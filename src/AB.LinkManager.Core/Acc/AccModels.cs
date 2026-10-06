@@ -69,10 +69,26 @@ namespace AB.LinkManager.Core.Acc
         public string ProjectGuid { get; set; }
         public string ModelGuid { get; set; }
 
+        /// <summary>The Revit release the model was saved in (e.g. 2024); 0 when ACC does not say.</summary>
+        public int RevitVersion { get; set; }
+
         public AccFolder Folder { get; set; }
         public AccProject Project => Folder?.Project;
 
         public bool IsCloudModel => Guid.TryParse(ProjectGuid, out _) && Guid.TryParse(ModelGuid, out _);
+
+        /// <summary>
+        /// The item this file was copied from (attributes.extension.data.originalItemUrn); empty or equal
+        /// to ItemId for an original.
+        /// </summary>
+        public string OriginalItemId { get; set; }
+
+        /// <summary>
+        /// True for a copy of a cloud model (e.g. copied to another folder or project in ACC). A copy keeps
+        /// the ORIGINAL's cloud identity, so linking it links the original model - checked live: a copy in one
+        /// project resolved to "Autodesk Docs://(the source project)/...".
+        /// </summary>
+        public bool IsCopy => !string.IsNullOrEmpty(OriginalItemId) && !string.Equals(OriginalItemId, ItemId, StringComparison.Ordinal);
 
         /// <summary>The name without ".rvt" - what Revit calls the link.</summary>
         public string Title => ModelNames.Normalize(Name);
@@ -87,6 +103,21 @@ namespace AB.LinkManager.Core.Acc
 
         /// <summary>Every .rvt in the folder, cloud model or not (check IsCloudModel).</summary>
         public List<AccModel> Models { get; } = new List<AccModel>();
+    }
+
+    /// <summary>Progress of a folder-tree walk: one more folder read, and the models it held.</summary>
+    public sealed class FolderScan
+    {
+        public FolderScan(int foldersRead, int modelsFound, IReadOnlyList<AccModel> newModels)
+        {
+            FoldersRead = foldersRead;
+            ModelsFound = modelsFound;
+            NewModels = newModels;
+        }
+
+        public int FoldersRead { get; }
+        public int ModelsFound { get; }
+        public IReadOnlyList<AccModel> NewModels { get; }
     }
 
     /// <summary>A version of an item, as the versions endpoint reports it.</summary>

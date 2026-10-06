@@ -11,6 +11,9 @@ namespace AB.LinkManager.Addin.Revit
     internal sealed class HostModel
     {
         public string Title { get; private set; } = string.Empty;
+
+        /// <summary>The running Revit release, e.g. 2026.</summary>
+        public int RevitVersion { get; private set; }
         public bool IsWorkshared { get; private set; }
         public bool IsCloud { get; private set; }
 
@@ -19,6 +22,15 @@ namespace AB.LinkManager.Addin.Revit
 
         /// <summary>ACC project of the host, from its cloud path; null for a local or server model.</summary>
         public string CloudProjectName { get; private set; }
+
+        /// <summary>
+        /// Revit links ACC models only into a model that is itself on ACC: RevitLinkType.Create refuses a
+        /// local host with "This Document is a not cloud model" (checked live, Revit 2026.5).
+        /// </summary>
+        public bool CanLinkFromAcc => IsCloud;
+
+        public const string NeedsCloudHost =
+            "Revit links ACC models only into a model that is itself on ACC. Open the host model from ACC (Autodesk Docs) to link ACC models into it.";
 
         /// <summary>User worksets, sorted. Empty when the model is not workshared.</summary>
         public List<string> Worksets { get; private set; } = new List<string>();
@@ -30,6 +42,7 @@ namespace AB.LinkManager.Addin.Revit
             var host = new HostModel
             {
                 Title = doc.Title,
+                RevitVersion = int.TryParse(doc.Application.VersionNumber, out int year) ? year : 0,
                 IsWorkshared = doc.IsWorkshared,
                 CloudProjectName = ModelNames.CloudProjectName(doc.PathName)
             };

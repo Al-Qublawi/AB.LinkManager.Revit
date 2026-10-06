@@ -32,16 +32,23 @@ namespace AB.LinkManager.Core.Acc
     public sealed class AccClient : IDisposable
     {
         private const string BaseUrl = "https://developer.api.autodesk.com/";
-        private const int ParallelFolderReads = 4;
+        private const int ParallelFolderReads = 6;
 
         private readonly HttpClient _http;
         private readonly Func<string> _getToken;
         private readonly ConcurrentDictionary<string, AccFolderContents> _folderCache =
             new ConcurrentDictionary<string, AccFolderContents>(StringComparer.Ordinal);
 
-        public AccClient(Func<string> getToken, string userAgent)
+        private readonly Action _tokenRejected;
+
+        /// <param name="getToken">Returns a bearer token; called before every request, from any thread.</param>
+        /// <param name="userAgent">Identifies the calling tool in APS logs.</param>
+        /// <param name="tokenRejected">Called when ACC answers 401, before one retry - a token provider that
+        /// caches can drop its copy here.</param>
+        public AccClient(Func<string> getToken, string userAgent, Action tokenRejected = null)
         {
             _getToken = getToken ?? throw new ArgumentNullException(nameof(getToken));
+            _tokenRejected = tokenRejected;
             _http = new HttpClient { BaseAddress = new Uri(BaseUrl), Timeout = TimeSpan.FromSeconds(60) };
             _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.api+json"));
             _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -102,6 +109,26 @@ namespace AB.LinkManager.Core.Acc
             return folders;
         }
 
+        /// <summary>
+        /// A folder by its path from a top folder, e.g. "Project Files/Design/Arch" (case-insensitive,
+        /// "/" between levels). Reads one folder per level - no tree walk. Null when a level is missing.
+        /// </summary>
+        public async Task<AccFolder> FindFolderAsync(AccProject project, string path, CancellationToken ct = default)
+        {
+            string[] parts = (path ?? string.Empty).Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => x.Trim()).Where(x => x.Length > 0).ToArray();
+            if (project == null || parts.Length == 0) return null;
+
+            AccFolder folder = (await GetTopFoldersAsync(project, ct).ConfigureAwait(false))
+                .FirstOrDefault(f => string.Equals(f.Name, parts[0], StringComparison.OrdinalIgnoreCase));
+            for (int i = 1; i < parts.Length && folder != null; i++)
+            {
+                AccFolderContents contents = await GetFolderContentsAsync(folder, ct).ConfigureAwait(false);
+                folder = contents.Folders.FirstOrDefault(f => string.Equals(f.Name, parts[i], StringComparison.OrdinalIgnoreCase));
+            }
+            return folder;
+        }
+
         /// <summary>Subfolders and .rvt models directly inside a folder (cached).</summary>
         public async Task<AccFolderContents> GetFolderContentsAsync(AccFolder folder, CancellationToken ct = default)
         {
@@ -121,10 +148,16 @@ namespace AB.LinkManager.Core.Acc
         }
 
         /// <summary>
-        /// Every .rvt model in a folder and all its subfolders. Folders are read a few at a time in
-        /// parallel; <paramref name="progress"/> receives the number of folders read so far.
+        /// Every .rvt model in a folder and all its subfolders.
+        ///
+        /// Folders are read a few at a time in parallel, and each folder's models are reported through
+        /// <paramref name="progress"/> as soon as they arrive, so a window can show them while the rest is
+        /// still being read. Large ACC projects hold thousands of folders and APS has no recursive listing
+        /// that also returns folder paths (its folder search returns only the parent folder's id), so a
+        /// whole-project walk takes minutes - stream it, and cancel through <paramref name="ct"/>.
+        /// Folder listings are cached, so a second walk of the same tree is instant.
         /// </summary>
-        public async Task<List<AccModel>> GetModelsBelowAsync(AccFolder root, IProgress<int> progress = null, CancellationToken ct = default)
+        public async Task<List<AccModel>> GetModelsBelowAsync(AccFolder root, IProgress<FolderScan> progress = null, CancellationToken ct = default)
         {
             var models = new ConcurrentBag<AccModel>();
             var pending = new List<AccFolder> { root };
@@ -142,7 +175,7 @@ namespace AB.LinkManager.Core.Acc
                             AccFolderContents contents = await GetFolderContentsAsync(folder, ct).ConfigureAwait(false);
                             foreach (AccModel m in contents.Models) models.Add(m);
                             foreach (AccFolder f in contents.Folders) next.Add(f);
-                            progress?.Report(Interlocked.Increment(ref read));
+                            progress?.Report(new FolderScan(Interlocked.Increment(ref read), models.Count, contents.Models));
                         }
                         finally { gate.Release(); }
                     })).ConfigureAwait(false);
@@ -215,6 +248,13 @@ namespace AB.LinkManager.Core.Acc
                     {
                         string body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                         int status = (int)response.StatusCode;
+
+                        // Token expired between reads: get a fresh one and try once more.
+                        if (status == 401 && attempt == 1 && _tokenRejected != null)
+                        {
+                            _tokenRejected();
+                            continue;
+                        }
 
                         // Rate limited: wait as told (or a little) and retry a few times.
                         if (status == 429 && attempt < 4)
@@ -359,6 +399,8 @@ namespace AB.LinkManager.Core.Acc
                 ModifiedBy = Json.Str(version, "attributes", "lastModifiedUserName"),
                 ProjectGuid = Json.Str(version, "attributes", "extension", "data", "projectGuid"),
                 ModelGuid = Json.Str(version, "attributes", "extension", "data", "modelGuid"),
+                RevitVersion = (int)(Json.Long(version, "attributes", "extension", "data", "revitProjectVersion") ?? 0),
+                OriginalItemId = Json.Str(version, "attributes", "extension", "data", "originalItemUrn"),
                 Folder = folder
             };
         }

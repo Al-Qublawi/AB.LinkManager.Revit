@@ -25,7 +25,7 @@ namespace AB.LinkManager.Addin.UI
             _window = window;
             UiApp = uiapp;
             Doc = doc;
-            Acc = new AccClient(AutodeskSession.GetAccessToken, "AB-LinkManager/" + App.Version);
+            Acc = new AccClient(AutodeskSession.GetAccessToken, "AB-LinkManager/" + App.Version, AutodeskSession.Forget);
         }
 
         public UIApplication UiApp { get; }

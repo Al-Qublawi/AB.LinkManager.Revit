@@ -59,6 +59,9 @@ namespace AB.LinkManager.Addin.UI
         private void OnLinksChanged()
         {
             Browser.RefreshLinkedState();
+            HostBanner.Visibility = _session.Host.CanLinkFromAcc ? Visibility.Collapsed : Visibility.Visible;
+            HostBannerText.Text = Revit.HostModel.NeedsCloudHost + " You can still browse ACC, prepare the list and save it as a preset.";
+
             bool workshared = _session.Host.IsWorkshared;
             WorksetPanel.Visibility = workshared ? Visibility.Visible : Visibility.Collapsed;
             NotWorksharedText.Visibility = workshared ? Visibility.Collapsed : Visibility.Visible;
@@ -108,7 +111,7 @@ namespace AB.LinkManager.Addin.UI
 
             int toLink = _queue.Count(r => r.Outcome != LinkOutcome.Linked && r.Outcome != LinkOutcome.Skipped);
             LinkButton.Content = toLink == 1 ? "Link 1 model" : "Link " + toLink + " models";
-            LinkButton.IsEnabled = toLink > 0 && PatternProblem.Text.Length == 0;
+            LinkButton.IsEnabled = toLink > 0 && PatternProblem.Text.Length == 0 && _session.Host.CanLinkFromAcc;
         }
 
         // ================================================================== options

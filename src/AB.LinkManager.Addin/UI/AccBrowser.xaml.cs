@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -31,6 +32,7 @@ namespace AB.LinkManager.Addin.UI
         private bool _allowTicks = true;
         private int _pendingReads;
         private FolderNode _selected;
+        private CancellationTokenSource _scan; // the running subfolder walk, if any
 
         // One row per ACC item, kept while the browser lives - ticks survive switching folders.
         private readonly Dictionary<string, ModelRow> _rows = new Dictionary<string, ModelRow>(StringComparer.Ordinal);
@@ -101,12 +103,12 @@ namespace AB.LinkManager.Addin.UI
             UpdateCount();
         }
 
-        /// <summary>Every model below the selected folder (reads ACC as needed).</summary>
+        /// <summary>Every model below the selected folder (reads ACC as needed; cached after the first time).</summary>
         internal async Task<List<AccModel>> ModelsBelowSelectedFolderAsync()
         {
             if (SelectedFolder == null) return new List<AccModel>();
-            return await _session.Acc.GetModelsBelowAsync(SelectedFolder,
-                new Progress<int>(n => SetBrowserStatus("Reading folders... " + n.ToString(CultureInfo.InvariantCulture))));
+            return await _session.Acc.GetModelsBelowAsync(SelectedFolder, new Progress<FolderScan>(p =>
+                SetBrowserStatus("Reading folders: " + p.FoldersRead + " read, " + p.ModelsFound + " model(s) found...")));
         }
 
         // ================================================================== project and folders
@@ -155,23 +157,58 @@ namespace AB.LinkManager.Addin.UI
             await ShowSelectedFolderAsync();
         }
 
+        /// <summary>
+        /// Lists the selected folder's models - or, with "Include subfolders", every model below it. A
+        /// subfolder walk can take minutes on a large project, so its models appear as each folder is read,
+        /// and selecting another folder (or unticking the box) stops it.
+        /// </summary>
         private async Task ShowSelectedFolderAsync()
         {
+            _scan?.Cancel();
             FolderNode node = _selected;
-            if (node?.Folder == null) { ShowRows(new List<ModelRow>()); return; }
+            ShowRows(new List<ModelRow>());
+            if (node?.Folder == null) return;
 
-            await LoadAsync("Reading " + node.Name + "...", async () =>
+            if (!IncludeSubfolders)
             {
-                List<AccModel> models = IncludeSubfolders
-                    ? await ModelsBelowSelectedFolderAsync()
-                    : (await _session.Acc.GetFolderContentsAsync(node.Folder)).Models;
-                if (!ReferenceEquals(node, _selected)) return; // the user moved on meanwhile
-                ShowRows(models.Select(RowFor).ToList());
+                await LoadAsync("Reading " + node.Name + "...", async () =>
+                {
+                    List<AccModel> models = (await _session.Acc.GetFolderContentsAsync(node.Folder)).Models;
+                    if (!ReferenceEquals(node, _selected) || IncludeSubfolders) return; // the user moved on meanwhile
+                    ShowRows(models.Select(RowFor).ToList());
+                    ReportFinished(models, null);
+                });
+                return;
+            }
 
-                int notCloud = models.Count(m => !m.IsCloudModel);
-                SetBrowserStatus(notCloud == 0 ? string.Empty
-                    : notCloud + " .rvt file(s) here were uploaded rather than published from Revit (not cloud models) and cannot be linked from ACC.");
+            var scan = _scan = new CancellationTokenSource();
+            bool finished = false;
+            var progress = new Progress<FolderScan>(p =>
+            {
+                if (finished || scan.IsCancellationRequested) return;
+                AddRows(p.NewModels.Select(RowFor));
+                SetBrowserStatus("Reading the folders below " + node.Name + ": " + p.FoldersRead + " read, " + p.ModelsFound +
+                                 " model(s) so far - you can tick them already. Select another folder to stop.");
             });
+
+            await LoadAsync("Reading the folders below " + node.Name + "...", async () =>
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                List<AccModel> models = await _session.Acc.GetModelsBelowAsync(node.Folder, progress, scan.Token);
+                finished = true;
+                if (scan.IsCancellationRequested) return;
+                ShowRows(models.Select(RowFor).ToList()); // the complete list, sorted by folder
+                ReportFinished(models, watch.Elapsed);
+            });
+        }
+
+        private void ReportFinished(List<AccModel> models, TimeSpan? took)
+        {
+            int notCloud = models.Count(m => !m.IsCloudModel);
+            SetBrowserStatus(
+                (took.HasValue ? models.Count + " model(s) found in " + took.Value.TotalSeconds.ToString("0", CultureInfo.InvariantCulture) + " s. " : string.Empty) +
+                (notCloud == 0 ? string.Empty
+                    : notCloud + " .rvt file(s) were uploaded rather than published from Revit (not cloud models) and cannot be linked from ACC."));
         }
 
         // ================================================================== models
@@ -180,7 +217,7 @@ namespace AB.LinkManager.Addin.UI
         {
             if (!_rows.TryGetValue(model.ItemId, out ModelRow row))
             {
-                row = new ModelRow(model);
+                row = new ModelRow(model, _session.Host.RevitVersion);
                 row.TickChanged += () => { UpdateCount(); TicksChanged?.Invoke(); };
                 _rows[model.ItemId] = row;
             }
@@ -200,6 +237,24 @@ namespace AB.LinkManager.Addin.UI
             ApplySearch();
         }
 
+        /// <summary>Appends rows while a folder walk is still running.</summary>
+        private void AddRows(IEnumerable<ModelRow> rows)
+        {
+            foreach (ModelRow row in rows)
+            {
+                _folderRows.Add(row);
+                if (MatchesSearch(row)) _shown.Add(row);
+            }
+            UpdateCount();
+        }
+
+        private bool MatchesSearch(ModelRow row)
+        {
+            string[] words = (SearchBox.Text ?? string.Empty).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            string haystack = row.Name + " " + row.FolderPath;
+            return words.All(w => haystack.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
         private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
         {
             SearchHint.Visibility = string.IsNullOrEmpty(SearchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
@@ -208,13 +263,9 @@ namespace AB.LinkManager.Addin.UI
 
         private void ApplySearch()
         {
-            string[] words = (SearchBox.Text ?? string.Empty).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
             _shown.Clear();
             foreach (ModelRow row in _folderRows)
-            {
-                string haystack = row.Name + " " + row.FolderPath;
-                if (words.All(w => haystack.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0)) _shown.Add(row);
-            }
+                if (MatchesSearch(row)) _shown.Add(row);
             UpdateCount();
         }
 
@@ -262,6 +313,7 @@ namespace AB.LinkManager.Addin.UI
                 await work();
                 return true;
             }
+            catch (OperationCanceledException) { /* the user moved on - the next read sets the status */ }
             catch (AccException ex) { SetBrowserStatus(ex.Message, true); }
             catch (Exception ex)
             {
@@ -335,7 +387,13 @@ namespace AB.LinkManager.Addin.UI
         private bool _ticked;
         private LinkInfo _linkedAs;
 
-        public ModelRow(AccModel model) { Model = model; }
+        private readonly int _hostRevit;
+
+        public ModelRow(AccModel model, int hostRevit)
+        {
+            Model = model;
+            _hostRevit = hostRevit;
+        }
 
         public event Action TickChanged;
 
@@ -346,11 +404,18 @@ namespace AB.LinkManager.Addin.UI
         public string ModifiedText => Model.ModifiedUtc == DateTime.MinValue ? "-" : Model.ModifiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
         public string SizeText => Model.SizeBytes <= 0 ? "-" : (Model.SizeBytes / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture) + " MB";
 
-        public bool CanTick => Model.IsCloudModel && _linkedAs == null;
+        public string RevitText => Model.RevitVersion > 0 ? Model.RevitVersion.ToString(CultureInfo.InvariantCulture) : "-";
+
+        /// <summary>Revit cannot open a model saved in a newer release.</summary>
+        public bool TooNew => _hostRevit > 0 && Model.RevitVersion > _hostRevit;
+
+        public bool CanTick => Model.IsCloudModel && _linkedAs == null && !TooNew;
         public bool IsDimmed => !CanTick;
 
         public string Note =>
             !Model.IsCloudModel ? "Uploaded file - not a Revit cloud model"
+            : TooNew ? "Saved in Revit " + Model.RevitVersion + " - newer than this Revit"
+            : Model.IsCopy && _linkedAs == null ? "Copy - links the model it was copied from"
             : _linkedAs != null ? "Linked" + (ModelNames.Same(_linkedAs.Name, Model.Name) ? string.Empty : " as " + _linkedAs.Name)
             : string.Empty;
 

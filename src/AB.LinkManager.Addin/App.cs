@@ -33,6 +33,7 @@ namespace AB.LinkManager.Addin
             {
                 Log.Info("Starting " + ProductName + " " + Version + " in Revit " + application.ControlledApplication.VersionNumber + ".");
                 RevitTask.Initialize();
+                Acc.AutodeskSession.Initialize();
 
                 try { RevitAdvTools.Initialize(application, Product); }
                 catch (Exception ex) { Log.Warn("AB Adv Tools initialisation failed: " + ex.Message); }

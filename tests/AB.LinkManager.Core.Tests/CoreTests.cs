@@ -72,7 +72,7 @@ namespace AB.LinkManager.Core.Tests
             { ""type"": ""versions"", ""id"": ""urn:item1?version=7"", ""attributes"": {
                 ""name"": ""PRJ-ZZ-XX-M3-A-0001.rvt"", ""versionNumber"": 7, ""storageSize"": 1048576,
                 ""lastModifiedTime"": ""2026-09-30T10:15:00.000Z"", ""lastModifiedUserName"": ""A. User"",
-                ""extension"": { ""data"": { ""projectGuid"": ""6b2c7c6e-6f4c-4d58-9a9b-8e6f2a1f0c11"", ""modelGuid"": ""0d3c1f2a-5b6e-4a7c-8d9e-0f1a2b3c4d5e"" } } } },
+                ""extension"": { ""data"": { ""revitProjectVersion"": 2024, ""originalItemUrn"": ""urn:item1"", ""projectGuid"": ""6b2c7c6e-6f4c-4d58-9a9b-8e6f2a1f0c11"", ""modelGuid"": ""0d3c1f2a-5b6e-4a7c-8d9e-0f1a2b3c4d5e"" } } } },
             { ""type"": ""versions"", ""id"": ""urn:item2?version=1"", ""attributes"": { ""name"": ""Uploaded.rvt"", ""versionNumber"": 1 } },
             { ""type"": ""versions"", ""id"": ""urn:item3?version=2"", ""attributes"": { ""name"": ""Sheet.pdf"", ""versionNumber"": 2 } }
           ],
@@ -95,6 +95,9 @@ namespace AB.LinkManager.Core.Tests
             AccModel cloud = contents.Models.Single(m => m.Name.StartsWith("PRJ"));
             Assert.True(cloud.IsCloudModel, "cloud model has GUIDs");
             Assert.Equal(7, cloud.VersionNumber, "version");
+            Assert.Equal(2024, cloud.RevitVersion, "Revit release");
+            Assert.True(!cloud.IsCopy, "original: originalItemUrn is its own item");
+            Assert.True(new AccModel { ItemId = "urn:a", OriginalItemId = "urn:b" }.IsCopy, "copy: originalItemUrn is another item");
             Assert.Equal(1048576L, cloud.SizeBytes, "size");
             Assert.Equal("PRJ-ZZ-XX-M3-A-0001", cloud.Title, "title");
             Assert.Equal(new DateTime(2026, 9, 30, 10, 15, 0, DateTimeKind.Utc), cloud.ModifiedUtc, "modified (UTC)");

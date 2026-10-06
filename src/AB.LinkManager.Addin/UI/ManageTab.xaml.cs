@@ -91,6 +91,7 @@ namespace AB.LinkManager.Addin.UI
         {
             List<LinkInfo> links = SelectedLinks();
             if (links.Count == 0) { _session.SetStatus("Select the links to reload from ACC first.", true); return; }
+            if (!_session.Host.CanLinkFromAcc) { _session.SetStatus(HostModel.NeedsCloudHost, true); return; }
 
             var dialog = new ReloadFromWindow(_session, links) { Owner = Window.GetWindow(this) };
             if (dialog.ShowDialog() != true || dialog.Targets.Count == 0) return;

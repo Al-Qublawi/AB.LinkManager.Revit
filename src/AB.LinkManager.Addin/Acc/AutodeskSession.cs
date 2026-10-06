@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Windows.Threading;
 using AB.LinkManager.Addin.Infrastructure;
 
 namespace AB.LinkManager.Addin.Acc
@@ -17,6 +18,12 @@ namespace AB.LinkManager.Addin.Acc
     /// This is an UNDOCUMENTED internal Revit component, so every step is checked and any failure
     /// comes back as a readable message instead of an exception. A future Revit may change it.
     ///
+    /// THREADING - the token is always read on Revit's main thread. Asked from a worker thread (the
+    /// ACC client continues on worker threads after each web request), the call is handed to the main
+    /// thread. Verified the hard way in Revit 2026.5: reading it from a worker thread while the main
+    /// thread waited for that worker froze Revit. The token is also reused for two minutes (Autodesk
+    /// tokens live about an hour), so parallel folder reads do not queue up on the main thread.
+    ///
     /// Technique first published by ForgeExplorer (github.com/leyarx/ForgeExplorer, MIT) and packaged
     /// for batch linking by Zhequan Zhang in BIM Link Manager.
     /// </summary>
@@ -31,8 +38,44 @@ namespace AB.LinkManager.Addin.Acc
         private static MethodInfo _getToken;
         private static string _setupProblem;
 
-        /// <summary>The current access token. Throws InvalidOperationException with a user-readable message.</summary>
+        private static readonly TimeSpan Reuse = TimeSpan.FromMinutes(2);
+        private static Dispatcher _main;
+        private static string _token;
+        private static DateTime _tokenTime;
+
+        /// <summary>Call once on Revit's main thread (App.OnStartup).</summary>
+        public static void Initialize() => _main = Dispatcher.CurrentDispatcher;
+
+        /// <summary>
+        /// The current access token, from any thread. Throws InvalidOperationException with a
+        /// user-readable message.
+        /// </summary>
         public static string GetAccessToken()
+        {
+            lock (Gate)
+            {
+                if (_token != null && DateTime.UtcNow - _tokenTime < Reuse) return _token;
+            }
+
+            string token = _main == null || _main.CheckAccess()
+                ? ReadToken()
+                : _main.Invoke(new Func<string>(ReadToken));
+
+            lock (Gate)
+            {
+                _token = token;
+                _tokenTime = DateTime.UtcNow;
+            }
+            return token;
+        }
+
+        /// <summary>Forget the reused token - e.g. after ACC refused it.</summary>
+        public static void Forget()
+        {
+            lock (Gate) _token = null;
+        }
+
+        private static string ReadToken()
         {
             if (!EnsureMethods()) throw new InvalidOperationException(_setupProblem);
 

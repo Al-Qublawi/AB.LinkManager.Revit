@@ -27,6 +27,10 @@
 
     <!-- Right: the list to link, how to link, and the run -->
     <DockPanel Grid.Column="2">
+      <Border x:Name="HostBanner" DockPanel.Dock="Top" Background="#FFF1F0" BorderBrush="#F5C2C0" BorderThickness="1"
+              CornerRadius="4" Padding="8,6" Margin="0,0,0,8" Visibility="Collapsed">
+        <TextBlock x:Name="HostBannerText" Style="{StaticResource Problem}" FontSize="12" />
+      </Border>
       <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
         <Button x:Name="AddButton" DockPanel.Dock="Right" Content="Add ticked to the list" Click="Add_Click" Margin="0" Style="{StaticResource Primary}" />
         <TextBlock Style="{StaticResource Heading}" Text="2. Models to link" VerticalAlignment="Center" Margin="0" />

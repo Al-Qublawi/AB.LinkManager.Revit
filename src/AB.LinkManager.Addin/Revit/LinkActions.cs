@@ -53,7 +53,19 @@ namespace AB.LinkManager.Addin.Revit
                     continue;
                 }
 
-                ModelPath path = ModelPathUtils.ConvertCloudGUIDsToCloudPath(host.RegionFor(target.Region), project, model);
+                if (!host.CanLinkFromAcc)
+                {
+                    results.Add(new LinkActionResult(Compat.IdValue(type.Id), type.Name, false, HostModel.NeedsCloudHost));
+                    continue;
+                }
+                string region = host.RegionFor(target.Region);
+                ModelPath path;
+                try { path = ModelPathUtils.ConvertCloudGUIDsToCloudPath(region, project, model); }
+                catch (Exception ex)
+                {
+                    results.Add(new LinkActionResult(Compat.IdValue(type.Id), type.Name, false, LinkCreator.ExplainCloudPathFailure(ex, region)));
+                    continue;
+                }
                 // null workset configuration = open the same worksets the link had before.
                 LinkActionResult result = Load(type, () => type.LoadFrom(path, null));
                 results.Add(result.Ok ? new LinkActionResult(Compat.IdValue(type.Id), type.Name, true, "Now loaded from " + target.NewModelName + ".") : result);

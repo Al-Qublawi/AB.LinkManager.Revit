@@ -86,7 +86,8 @@ namespace AB.LinkManager.Addin.UI
             }
             int missing = _models.Count(r => r.CanLink);
             LinkButton.Content = missing == 0 ? "All models are linked" : "Link the " + missing + " missing model(s)";
-            LinkButton.IsEnabled = missing > 0;
+            LinkButton.IsEnabled = missing > 0 && _session.Host.CanLinkFromAcc;
+            LinkButton.ToolTip = _session.Host.CanLinkFromAcc ? null : Revit.HostModel.NeedsCloudHost;
         }
 
         private async void Link_Click(object sender, RoutedEventArgs e)

@@ -25,6 +25,11 @@ namespace AB.LinkManager.Addin.Revit
                                 Action<LinkRequest> onProgress, Func<bool> stopRequested)
         {
             if (requests.Count == 0) return;
+            if (!host.CanLinkFromAcc)
+            {
+                foreach (LinkRequest r in requests) Finish(r, LinkOutcome.Failed, HostModel.NeedsCloudHost);
+                return;
+            }
 
             List<LinkInfo> existing = LinkCatalog.Read(doc);
             WorksetTable worksetTable = doc.IsWorkshared ? doc.GetWorksetTable() : null;
@@ -104,7 +109,7 @@ namespace AB.LinkManager.Addin.Revit
             try { cloudPath = ModelPathUtils.ConvertCloudGUIDsToCloudPath(region, projectGuid, modelGuid); }
             catch (Exception ex)
             {
-                Finish(request, LinkOutcome.Failed, "Revit could not build the cloud path (region " + region + "): " + ex.Message);
+                Finish(request, LinkOutcome.Failed, ExplainCloudPathFailure(ex, region));
                 return;
             }
 
@@ -159,6 +164,17 @@ namespace AB.LinkManager.Addin.Revit
                     Finish(request, LinkOutcome.Failed, ex.Message);
                 }
             }
+        }
+
+        /// <summary>
+        /// ConvertCloudGUIDsToCloudPath asks ACC for the model. "The central model is missing" means no cloud
+        /// model has these GUIDs any more - typically a COPY whose original was deleted or moved out of reach.
+        /// </summary>
+        public static string ExplainCloudPathFailure(Exception ex, string region)
+        {
+            if (ex.Message.IndexOf("central model is missing", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "ACC has no cloud model with this identity any more. If the file is a copy, its original was deleted, moved, or you cannot access it.";
+            return "Revit could not find the model on ACC (region " + region + "): " + ex.Message;
         }
 
         public static ImportPlacement Placement(LinkPlacement placement)
