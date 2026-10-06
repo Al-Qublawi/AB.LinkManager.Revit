@@ -229,13 +229,7 @@ namespace AB.LinkManager.Addin.UI
         {
             if (!_rows.TryGetValue(model.ItemId, out ModelRow row))
             {
-                row = new ModelRow(model, _session.Host.RevitVersion)
-                {
-                    IsHost = model.IsCloudModel && string.Equals(model.ModelGuid, _session.Host.CloudModelGuid, StringComparison.OrdinalIgnoreCase),
-                    ForeignIdentity = model.IsCloudModel && _session.HostProject != null && model.Project?.Id == _session.HostProject.Id
-                                      && !string.IsNullOrEmpty(_session.Host.CloudProjectGuid)
-                                      && !string.Equals(model.ProjectGuid, _session.Host.CloudProjectGuid, StringComparison.OrdinalIgnoreCase)
-                };
+                row = new ModelRow(model) { NotLinkable = _session.WhyNotLinkable(model) };
                 row.TickChanged += () => { UpdateCount(); TicksChanged?.Invoke(); };
                 _rows[model.ItemId] = row;
             }
@@ -405,13 +399,7 @@ namespace AB.LinkManager.Addin.UI
         private bool _ticked;
         private LinkInfo _linkedAs;
 
-        private readonly int _hostRevit;
-
-        public ModelRow(AccModel model, int hostRevit)
-        {
-            Model = model;
-            _hostRevit = hostRevit;
-        }
+        public ModelRow(AccModel model) { Model = model; }
 
         public event Action TickChanged;
 
@@ -424,29 +412,17 @@ namespace AB.LinkManager.Addin.UI
 
         public string RevitText => Model.RevitVersion > 0 ? Model.RevitVersion.ToString(CultureInfo.InvariantCulture) : "-";
 
-        /// <summary>Revit cannot open a model saved in a newer release.</summary>
-        public bool TooNew => _hostRevit > 0 && Model.RevitVersion > _hostRevit;
+        /// <summary>Why this model cannot be used here (LinkSession.WhyNotLinkable); null when it can.</summary>
+        public string NotLinkable { get; set; }
 
-        public bool CanTick => Model.IsCloudModel && _linkedAs == null && !TooNew && !IsHost;
-
-        /// <summary>The model links are going INTO - never offered as its own link.</summary>
-        public bool IsHost { get; set; }
-
-        /// <summary>
-        /// Set for a file in the host's own ACC project whose cloud identity belongs to another project - a
-        /// copy made with ACC's Copy: linking it links the original there (minutes of waiting if that is gone).
-        /// </summary>
-        public bool ForeignIdentity { get; set; }
+        public bool CanTick => NotLinkable == null && _linkedAs == null;
         public bool IsDimmed => !CanTick;
 
         public string Note =>
-            IsHost ? "This is the model you are linking into"
-            : !Model.IsCloudModel ? "Uploaded file - not a Revit cloud model"
-            : TooNew ? "Saved in Revit " + Model.RevitVersion + " - newer than this Revit"
-            : ForeignIdentity && _linkedAs == null ? "Copied from another project - links the original there"
-            : _linkedAs != null && _linkedAs.Source != LinkSource.Cloud ? "Linked from a " + (_linkedAs.Source == LinkSource.Server ? "Revit Server" : "local") + " path - Manage Links > Reload From ACC switches it"
+            NotLinkable
+            ?? (_linkedAs != null && _linkedAs.Source != LinkSource.Cloud ? "Linked from a " + (_linkedAs.Source == LinkSource.Server ? "Revit Server" : "local") + " path - Manage Links > Reload From ACC switches it"
             : _linkedAs != null ? "Linked" + (ModelNames.Same(_linkedAs.Name, Model.Name) ? string.Empty : " as " + _linkedAs.Name)
-            : string.Empty;
+            : string.Empty);
 
         public bool IsTicked
         {

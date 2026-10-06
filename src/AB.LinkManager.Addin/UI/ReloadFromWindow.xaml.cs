@@ -43,7 +43,8 @@ namespace AB.LinkManager.Addin.UI
             try
             {
                 List<AccModel> models = await Browser.ModelsBelowSelectedFolderAsync();
-                List<ReloadMatch> matches = ReloadMatcher.Match(_rows.Select(r => r.LinkName), models);
+                // Only models that can be linked here are candidates - never the host itself, copies or newer releases.
+                List<ReloadMatch> matches = ReloadMatcher.Match(_rows.Select(r => r.LinkName), models.Where(m => _session.WhyNotLinkable(m) == null));
                 for (int i = 0; i < _rows.Count; i++) _rows[i].Use(matches[i]);
                 int found = _rows.Count(r => r.Chosen != null);
                 MessageBox.Show(this, "Matched " + found + " of " + _rows.Count + " link(s) among " + models.Count + " model(s) in " +
@@ -62,9 +63,10 @@ namespace AB.LinkManager.Addin.UI
                 MessageBox.Show(this, "Highlight the link(s) on the right and one model in the list on the left.", Title);
                 return;
             }
-            if (!model.IsCloudModel)
+            string why = _session.WhyNotLinkable(model);
+            if (why != null)
             {
-                MessageBox.Show(this, model.Name + " was uploaded to ACC rather than published from Revit - it is not a cloud model and cannot be linked.", Title);
+                MessageBox.Show(this, model.Name + " cannot be used: " + why + ".", Title);
                 return;
             }
             foreach (MatchRow row in rows) row.Pick(model);

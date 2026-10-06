@@ -100,7 +100,10 @@ namespace AB.LinkManager.Addin.Revit
                     info.Region = Value(data, "LinkedModelRegion");
                     info.AccProjectId = Value(data, "ForgeDmProjectId");
                     info.AccItemId = Value(data, "ForgeDmItemUrn");
-                    info.Path = pair.Value.InSessionPath ?? string.Empty;
+                    // Revit gives no path for a cloud link that is not loaded in this session (e.g. on a closed workset).
+                    info.Path = string.IsNullOrEmpty(pair.Value.InSessionPath)
+                        ? "Autodesk Docs (path shown once the link is loaded)"
+                        : pair.Value.InSessionPath;
                     return;
                 }
             }

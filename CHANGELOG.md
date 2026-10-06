@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.0.1 - 2026-10-06
+
+Fixes a 6-minute Revit freeze found in the owner's first hands-on test.
+
+- **Reload From ACC could pick the open model itself** ("Use highlighted model" accepted any row). Revit's cloud
+  service refuses that (403) and Revit then searched the whole ACC project folder by folder on its main thread
+  before failing - 6 minutes, model unchanged. Now one rule (`LinkSession.WhyNotLinkable`) decides which models
+  can be used, for the Link tab, the Reload From picker and its matching: never the host itself, an uploaded
+  file, a model from a newer Revit, or a file copied from another project. The Revit layer refuses the host as a
+  target as well.
+- Reload, Reload From and Unload refuse a link on a **closed workset** at once, naming the workset to open,
+  instead of letting Revit go to ACC first.
+- An ACC link that is not loaded (e.g. on a closed workset) shows "Autodesk Docs (path shown once the link is
+  loaded)" instead of an empty path.
+
 ## 2.0.0 - 2026-10-06 - AB Link Manager
 
 First release as **AB Link Manager**, a fork of Zhequan Zhang's BIM Link Manager 1.1.0, extended by Abdullah Lotfy

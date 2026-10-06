@@ -65,6 +65,13 @@ repo `Al-Qublawi/AB.AdvTools.Kit` - change it there, then run its `tools/sync-ki
   `ConvertCloudGUIDsToCloudPath` takes ~7 minutes per model to fail ("central model is missing" /
   "unauthorized ... Haven't found the cloud model"). The browser flags such files in the host's own project
   (`ForeignIdentity`). Project "AGA P3.B SSA_Test 01" consists of such copies of "DIRIYAH SQUARE-AGA".
+- **Never let Revit look for a cloud model it cannot open.** Asked to load the HOST itself as a link (or a copy
+  whose original is out of reach), Revit's cloud service answers 403 and Revit then walks the whole ACC project
+  folder by folder on its MAIN thread (journal: CloudResourceManager.GetFolderContentsAsync, ~0.5 s per folder)
+  before "Haven't found the cloud model" - a 6-minute freeze in the owner's first test (2.0.0). Every target goes
+  through `LinkSession.WhyNotLinkable`; the Revit layer refuses the host GUID too. Revit's journal
+  (`%LOCALAPPDATA%\Autodesk\Revit\Autodesk Revit 2026\Journals`) records every window click (AddInJournaling) -
+  the fastest way to reconstruct what a user did.
 - A model is linked once per host: `LoadFrom` returns `LinkExists` when another link already loads it -
   `LinkActions.ReloadFrom` checks first and names the other link.
 - Moving a link TYPE to another workset fails with "Links have the same name" when a link of the same name
@@ -91,6 +98,14 @@ transaction on the ACTIVE document - never change it). Snippets in `tools/revit-
 3. `DevHarness.ShowWindowForCloud` + `DemoAdd` + `RenderWindow` render the real window off screen to PNGs;
    `StartReloadFromLocal` repoints local links of the host to ACC and checks placement/workset/pin.
 4. Baseline 2026-10-06 (host DIRIYAH SQUARE-AGA / B028_MEPF / ...CE-A00-0028000, links DR + EL): see CHANGELOG.
+
+## Owner's hands-on test (2026-10-06, 2.0.0)
+
+Installed for Everyone (ProgramData). Opened on DIRIYAH SQUARE-AGA ...DR-A00-0001000. Link tab: shared
+coordinates + named workset "+link TEMP", added to the list. Manage Links > Reload From ACC on an AR link on a
+CLOSED workset, highlighted the first model row (= the host) and Used it -> the 6-minute freeze above. Fixed in 2.0.1.
+The journal also logs "Assembly version conflict" for the net8 build in Revit 2026.5 (.NET 10) - harmless, the
+add-in loads; Worksets Manager shows the same.
 
 ## Not verified yet
 

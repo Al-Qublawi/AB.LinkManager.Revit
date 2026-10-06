@@ -29,7 +29,7 @@ namespace AB.LinkManager.Addin.Revit
             int done = 0;
             foreach (RevitLinkType type in Types(doc, typeIds))
             {
-                results.Add(Load(type, () => type.Reload()));
+                results.Add(OnClosedWorkset(type) ?? Load(type, () => type.Reload()));
                 progress?.Invoke(++done);
             }
             return results;
@@ -58,6 +58,16 @@ namespace AB.LinkManager.Addin.Revit
                 if (!host.CanLinkFromAcc)
                 {
                     results.Add(new LinkActionResult(Compat.IdValue(type.Id), type.Name, false, HostModel.NeedsCloudHost));
+                    continue;
+                }
+                LinkActionResult closed = OnClosedWorkset(type);
+                if (closed != null) { results.Add(closed); continue; }
+
+                // Never the host itself: Revit's cloud service refuses it (403) and Revit then searches the
+                // whole ACC project for minutes on its main thread before failing (seen live).
+                if (string.Equals(target.ModelGuid, host.CloudModelGuid, StringComparison.OrdinalIgnoreCase))
+                {
+                    results.Add(new LinkActionResult(Compat.IdValue(type.Id), type.Name, false, "That is the model you have open - a model cannot be linked into itself."));
                     continue;
                 }
 
@@ -90,6 +100,8 @@ namespace AB.LinkManager.Addin.Revit
             var results = new List<LinkActionResult>();
             foreach (RevitLinkType type in Types(doc, typeIds))
             {
+                LinkActionResult closed = OnClosedWorkset(type);
+                if (closed != null) { results.Add(closed); continue; }
                 try
                 {
                     if (forMeOnly) type.UnloadLocally(new KeepCoordinatesAsTheyAre());
@@ -215,6 +227,17 @@ namespace AB.LinkManager.Addin.Revit
             string workset = WorksetName(element);
             return "Its workset" + (workset.Length > 0 ? " \"" + workset + "\"" : string.Empty) +
                    " is closed. Open it in Revit (Collaborate > Worksets) and try again.";
+        }
+
+        /// <summary>
+        /// A refusal when the link type is on a closed workset - Revit cannot load, reload or unload it there.
+        /// Checked BEFORE asking Revit, which otherwise first goes to ACC for the model (slow) and then fails.
+        /// </summary>
+        private static LinkActionResult OnClosedWorkset(RevitLinkType type)
+        {
+            Document doc = type.Document;
+            if (!doc.IsWorkshared || doc.GetWorksetTable().GetWorkset(type.WorksetId)?.IsOpen != false) return null;
+            return new LinkActionResult(Compat.IdValue(type.Id), type.Name, false, Explain(type, "closed workset"));
         }
 
         private static string WorksetName(Element element)

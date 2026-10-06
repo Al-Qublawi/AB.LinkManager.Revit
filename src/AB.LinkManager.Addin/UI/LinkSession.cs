@@ -71,6 +71,29 @@ namespace AB.LinkManager.Addin.UI
         }
 
         /// <summary>
+        /// Why <paramref name="model"/> cannot be linked into - or reloaded into a link of - this host; null
+        /// when it can. The ONE rule the Link tab, the Reload From dialog and its matching all use.
+        ///
+        /// Each refusal prevents a real failure, the last two a long freeze: when Revit is asked for a cloud
+        /// model it cannot open (the host itself, or a copy whose original is out of reach), its cloud service
+        /// answers 403 and Revit then searches the whole ACC project folder by folder on its main thread before
+        /// giving up - 6 minutes on a real project (seen live, 2026-10-06).
+        /// </summary>
+        public string WhyNotLinkable(AccModel model)
+        {
+            if (!model.IsCloudModel) return "Uploaded file - not a Revit cloud model";
+            if (IsHostModel(model.ModelGuid)) return "This is the model you are linking into";
+            if (Host.RevitVersion > 0 && model.RevitVersion > Host.RevitVersion) return "Saved in Revit " + model.RevitVersion + " - newer than this Revit";
+            if (HostProject != null && model.Project?.Id == HostProject.Id && !string.IsNullOrEmpty(Host.CloudProjectGuid)
+                && !string.Equals(model.ProjectGuid, Host.CloudProjectGuid, StringComparison.OrdinalIgnoreCase))
+                return "Copied from another project - link the original instead";
+            return null;
+        }
+
+        public bool IsHostModel(string modelGuid) =>
+            !string.IsNullOrEmpty(Host.CloudModelGuid) && string.Equals(modelGuid, Host.CloudModelGuid, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
         /// Links models into the host in one Revit call (one Undo), then re-reads the links.
         /// <paramref name="onProgress"/> runs on the window thread before and after each model.
         /// Call inside RunAsync(..., stoppable: true) so the Stop button works.

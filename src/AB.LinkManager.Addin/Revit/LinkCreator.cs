@@ -97,6 +97,12 @@ namespace AB.LinkManager.Addin.Revit
                 return;
             }
 
+            if (string.Equals(request.ModelGuid, host.CloudModelGuid, StringComparison.OrdinalIgnoreCase))
+            {
+                Finish(request, LinkOutcome.Skipped, "This is the model you have open - a model cannot be linked into itself.");
+                return;
+            }
+
             LinkInfo already = existing.FirstOrDefault(l => l.IsCloudModel(request.ProjectGuid, request.ModelGuid));
             if (already != null)
             {
