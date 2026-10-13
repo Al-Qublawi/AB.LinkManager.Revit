@@ -90,6 +90,88 @@ namespace AB.LinkManager.Addin.Diagnostics
         }
 
         /// <summary>
+        /// The Model List tab's export without the window: every .rvt below <paramref name="folderPath"/>
+        /// (empty = the whole project), decided and written to <paramref name="listPath"/> plus its details
+        /// CSV. Read-only on ACC. Returns at once - the walk takes minutes, so it runs on worker threads
+        /// with a token taken here, on the main thread; progress and the result are in modellist.txt.
+        /// </summary>
+        public static string StartModelList(string projectName, string folderPath, string listPath)
+        {
+            AutodeskSession.Initialize();
+            string token = AutodeskSession.GetAccessToken();
+            Directory.CreateDirectory(Folder);
+            string report = Path.Combine(Folder, "modellist.txt");
+            File.WriteAllText(report, "RUNNING - started " + DateTime.Now.ToString("HH:mm:ss"));
+
+            System.Threading.Tasks.Task.Run(async () =>
+            {
+                var sb = new StringBuilder();
+                try
+                {
+                    using (var acc = new AccClient(() => token, "AB-LinkManager-dev"))
+                    {
+                        AccProject project = await acc.FindProjectByNameAsync(projectName).ConfigureAwait(false);
+                        if (project == null) throw new InvalidOperationException("Project not found: " + projectName);
+                        List<AccFolder> tops = await acc.GetTopFoldersAsync(project).ConfigureAwait(false);
+                        sb.AppendLine("project " + project.Name + " (" + project.HubName + ", " + project.Region + ")  top folders: " + string.Join(" | ", tops.Select(f => f.Name)));
+
+                        List<AccFolder> roots = string.IsNullOrEmpty(folderPath)
+                            ? CloudModelList.WholeProjectRoots(tops)
+                            : new List<AccFolder> { await acc.FindFolderAsync(project, folderPath).ConfigureAwait(false) };
+                        if (roots.Count == 0 || roots[0] == null) throw new InvalidOperationException("Folder not found: " + folderPath);
+
+                        var watch = Stopwatch.StartNew();
+                        var models = new List<AccModel>();
+                        foreach (AccFolder root in roots)
+                        {
+                            var progress = new FileProgress(report, root.Name);
+                            models.AddRange(await acc.GetModelsBelowAsync(root, progress).ConfigureAwait(false));
+                            sb.AppendLine("read " + root.Name + ": " + progress.Folders + " folders");
+                        }
+
+                        List<ModelListEntry> entries = CloudModelList.Decide(models);
+                        int written = CloudModelList.Write(listPath, entries);
+                        CloudModelList.WriteDetails(CloudModelList.DetailsPathFor(listPath), entries);
+                        sb.AppendLine(CloudModelList.Summary(entries) + "  in " + watch.Elapsed.TotalSeconds.ToString("0") + " s");
+                        sb.AppendLine("wrote " + written + " lines to " + listPath);
+                        sb.AppendLine("model types: " + string.Join(", ", models.GroupBy(m => string.IsNullOrEmpty(m.ModelType) ? "(none)" : m.ModelType).Select(g => g.Key + "=" + g.Count())));
+                        sb.AppendLine("cloud models by type and copy: " + string.Join(", ", models.Where(m => m.IsCloudModel)
+                            .GroupBy(m => (string.IsNullOrEmpty(m.ModelType) ? "(none)" : m.ModelType) + (m.IsCopy ? "/copy" : "/original")).Select(g => g.Key + "=" + g.Count())));
+                        sb.AppendLine("project GUIDs among the listed: " + string.Join(", ", entries.Where(e => e.Status == ModelListStatus.Listed)
+                            .GroupBy(e => e.Model.ProjectGuid.ToLowerInvariant()).Select(g => g.Key + "=" + g.Count())));
+                        sb.AppendLine("listed file names used more than once: " + entries.Where(e => e.Status == ModelListStatus.Listed)
+                            .GroupBy(e => e.Model.Name, StringComparer.OrdinalIgnoreCase).Count(g => g.Count() > 1));
+                    }
+                    File.WriteAllText(report, "DONE" + Environment.NewLine + sb);
+                }
+                catch (Exception ex) { File.WriteAllText(report, "FAILED: " + ex + Environment.NewLine + sb); }
+            });
+            return "Started. Read " + report;
+        }
+
+        /// <summary>Folder-walk progress written to a file now and then (worker threads, no window).</summary>
+        private sealed class FileProgress : IProgress<FolderScan>
+        {
+            private readonly string _file;
+            private readonly string _name;
+            private readonly object _gate = new object();
+            public int Folders;
+
+            public FileProgress(string file, string name) { _file = file; _name = name; }
+
+            public void Report(FolderScan value)
+            {
+                lock (_gate)
+                {
+                    Folders = Math.Max(Folders, value.FoldersRead);
+                    if (value.FoldersRead % 50 != 0) return;
+                    try { File.WriteAllText(_file, "RUNNING - " + _name + ": " + value.FoldersRead + " folders read, " + value.ModelsFound + " .rvt found  (" + DateTime.Now.ToString("HH:mm:ss") + ")"); }
+                    catch { /* the file is being read */ }
+                }
+            }
+        }
+
+        /// <summary>
         /// API experiment: GETs APS urls (relative to developer.api.autodesk.com) and writes status, timing
         /// and the start of each reply to raw.txt. "{p}" becomes the project's APS id, "{pf}" its Project
         /// Files folder id.
@@ -445,6 +527,27 @@ namespace AB.LinkManager.Addin.Diagnostics
             tabs.SelectedIndex = 0;
             var status = (System.Windows.Controls.TextBlock)_window.FindName("StatusText");
             return "status: " + status?.Text + Environment.NewLine + string.Join(Environment.NewLine, written);
+        }
+
+        /// <summary>
+        /// The Model List tab's real export (everything after the Save dialog) for one top folder of the
+        /// project the tab shows, into <paramref name="listPath"/>. Returns at once; render the window to
+        /// see the result. The user's remembered list folder is left as it was.
+        /// </summary>
+        public static string DemoModelList(string topFolder, string listPath)
+        {
+            if (_window == null) return "No window - call ShowWindow first.";
+            var tab = (UI.ModelListTab)_window.FindName("ModelListTab");
+            var browser = (UI.AccBrowser)tab.FindName("Browser");
+            AccFolder folder = browser.TopFolders.FirstOrDefault(f => string.Equals(f.Name, topFolder, StringComparison.OrdinalIgnoreCase));
+            if (folder == null) return "Top folder not found (open the Model List tab first): " + string.Join(" | ", browser.TopFolders.Select(f => f.Name).Take(12));
+            string remembered = Infrastructure.UserSettings.ModelListFolder;
+            _ = tab.ExportToAsync(listPath, new List<AccFolder> { folder }, folder.Path).ContinueWith(t =>
+            {
+                Infrastructure.UserSettings.ModelListFolder = remembered;
+                Infrastructure.UserSettings.Save();
+            }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
+            return "Exporting " + folder.Path + " to " + listPath;
         }
 
         public static string CloseWindow()

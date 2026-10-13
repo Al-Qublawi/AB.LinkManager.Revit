@@ -67,6 +67,13 @@ namespace AB.LinkManager.Addin.Infrastructure
             set => Set("LastProjectId", value);
         }
 
+        /// <summary>Where the last cloud model list was saved (Model List tab).</summary>
+        public static string ModelListFolder
+        {
+            get => Get("ModelListFolder");
+            set => Set("ModelListFolder", value);
+        }
+
         public static double WindowWidth
         {
             get => double.TryParse(Get("WindowWidth"), NumberStyles.Float, CultureInfo.InvariantCulture, out double w) ? w : 0;

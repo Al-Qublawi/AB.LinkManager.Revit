@@ -26,21 +26,26 @@ repo `Al-Qublawi/AB.AdvTools.Kit` - change it there, then run its `tools/sync-ki
   **Reload From ACC for many links at once**, unload, unload for me, workset, pin, overlay/attachment, select,
   remove, export, save as preset), Presets (`*.ablinks` JSON in a chosen - possibly shared - folder).
 - Not chosen: linking into local hosts (impossible anyway, see below), Revit-version upgrade features.
-- Ask before sizeable changes; never touch the model he has open - live tests use background documents.
+- **Ask before EVERY decision, small ones too** (2026-10-13, his words: "Don't ever decide on something without
+  my approval"): where a feature lives, what it includes, what to run in his Revit, where files go, commits and
+  pushes. Offer the options and wait. Never touch the model he has open - live tests use background documents.
+- Model List tab (2026-10-13, his choices): a tab in this add-in, not a separate one; **workshared originals
+  only**, no option boxes; shipped as 2.1.0.
 
 ## Layout
 
 - `src/AB.LinkManager.Core` (netstandard2.0, no packages): `Acc/AccClient` (hubs, projects, top folders, folder
   contents, `FindFolderAsync` by path, `GetModelsBelowAsync` streaming walk, versions), `Acc/AccModels`, `Json`
   (own reader/writer - no System.Text.Json DLL beside Revit 2022-2024), `Links/WorksetPattern`, `LinkPreset`,
-  `ReloadMatcher`, `ModelNames`, `WorksetNames`, `LinkRecords` (LinkInfo, LinkRequest, LinkActionResult), `Csv`.
+  `ReloadMatcher`, `ModelNames`, `WorksetNames`, `LinkRecords` (LinkInfo, LinkRequest, LinkActionResult), `Csv`,
+  `Acc/CloudModelList` (the Bird Tools model list: which .rvt are listed, the line format, list + details files).
   Tests: `tests/AB.LinkManager.Core.Tests` (`dotnet run`, no framework).
 - `src/AB.LinkManager.Addin` (net48 / net8.0-windows / net10.0-windows):
   - `Acc/AutodeskSession` - the SSONET.dll token (undocumented; ForgeExplorer technique).
   - `Infrastructure/RevitTask` - awaitable ExternalEvent bridge, created in `OnStartup`.
   - `Revit/` - `HostModel`, `LinkCatalog` (read), `LinkCreator` (batch link), `LinkActions` (everything else), `Worksets`.
   - `UI/` - `LinkManagerWindow` (modeless, owns busy/status), `LinkSession` (shared by tabs), `AccBrowser`
-    (reusable), `LinkTab`, `ManageTab`, `PresetsTab`, `ReloadFromWindow`, `Theme.xaml` (merged by each control).
+    (reusable), `LinkTab`, `ManageTab`, `PresetsTab`, `ModelListTab`, `ReloadFromWindow`, `Theme.xaml` (merged by each control).
   - `Diagnostics/DevHarness` (Debug only) - see Live test.
 - `installer/LinkManager.msi.psd1` - kit .msi; **UpgradeCode = BIM Link Manager 1.x's** (B5835C9F-...), so it
   upgrades a 1.x per-user install in place. Version must stay above 1.1.0 (2.0.0 first).
@@ -84,6 +89,14 @@ repo `Al-Qublawi/AB.AdvTools.Kit` - change it there, then run its `tools/sync-ki
   of "Project Files". `FindFolderAsync` paths start at whatever top folder is visible.
 - Folder walk cost: 5,675 .rvt / ~1,700 folders took ~4 min (6 parallel reads). APS folder search returns tip
   versions 100 per page (~2.5 s/page, 650 KB) without folder paths - not a replacement. Hence the streaming walk.
+- **Model list (2026-10-13).** `attributes.extension.data.modelType` is "multiuser" on every Revit Cloud
+  Worksharing model ("singleuser" = cloud model without worksharing; none in this project); uploaded .rvt have
+  no extension data. The owner's account sees no "Project Files" in DIRIYAH SQUARE-AGA but 58 top folders
+  (Shared, 00_IFC -EIs, 02.0x_Package, Bxxx_MEPF...): "whole project" = `CloudModelList.WholeProjectRoots`.
+  Whole walk: 2,753 .rvt in 107 s -> 331 originals listed, 686 copies (404 in Shared), 1,736 uploaded. Lines
+  are byte-identical to a list Bird Tools wrote (UTF-8 BOM, CRLF, no folders in the path, lower-case GUIDs).
+  One name is listed twice: `...DR-A00-0027000.rvt` in `B027_MEPF` (v4) and `B027_MEPF / Consumed` (v18) are
+  two ORIGINAL models with different GUIDs - a model saved into a Consumed folder is not a copy.
 
 ## Live test (how)
 
@@ -97,7 +110,10 @@ transaction on the ACTIVE document - never change it). Snippets in `tools/revit-
    unload for me, Reload From (refused while linked, then A->B->A), remove. `report.cs` reads the result.
 3. `DevHarness.ShowWindowForCloud` + `DemoAdd` + `RenderWindow` render the real window off screen to PNGs;
    `StartReloadFromLocal` repoints local links of the host to ACC and checks placement/workset/pin.
-4. Baseline 2026-10-06 (host DIRIYAH SQUARE-AGA / B028_MEPF / ...CE-A00-0028000, links DR + EL): see CHANGELOG.
+4. Model List: `DevHarness.StartModelList(project, folderPath or "", listPath)` runs the export on worker threads
+   and reports in `modellist.txt`; `DemoModelList(topFolder, listPath)` runs the tab's own export (after the Save
+   dialog) on the off-screen window - open the tab first with `RenderWindow`.
+5. Baseline 2026-10-06 (host DIRIYAH SQUARE-AGA / B028_MEPF / ...CE-A00-0028000, links DR + EL): see CHANGELOG.
 
 ## Owner's hands-on test (2026-10-06, 2.0.0)
 

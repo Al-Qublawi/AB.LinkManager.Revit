@@ -121,7 +121,7 @@ namespace AB.LinkManager.Addin.UI
         }
 
         /// <summary>Runs a step with the window busy, its status shown and any error reported - never thrown.</summary>
-        public Task RunAsync(string status, Func<Task> work, bool stoppable = false) => _window.RunAsync(status, work, stoppable);
+        public Task RunAsync(string status, Func<Task> work, bool stoppable = false, string stopLabel = null) => _window.RunAsync(status, work, stoppable, stopLabel);
 
         public bool StopRequested => _window.StopRequested;
 

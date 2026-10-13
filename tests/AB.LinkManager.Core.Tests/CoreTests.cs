@@ -261,4 +261,91 @@ namespace AB.LinkManager.Core.Tests
             Assert.Equal("Arch", Csv.Escape("Arch"), "plain");
         }
     }
+
+    internal static class ModelListTests
+    {
+        private static readonly AccProject Project = new AccProject { Id = "b.p1", Name = "DIRIYAH SQUARE-AGA", Region = "US" };
+        private const string ProjectGuid = "5b2de991-6e0b-4138-b0e3-531c41bafd9e";
+
+        private static AccModel Model(string name, string folder, string modelGuid, string type = "multiuser", string copyOf = null)
+        {
+            return new AccModel
+            {
+                ItemId = "urn:" + folder + "/" + name,
+                Name = name,
+                ProjectGuid = modelGuid == null ? null : ProjectGuid,
+                ModelGuid = modelGuid,
+                ModelType = type,
+                OriginalItemId = copyOf ?? "urn:" + folder + "/" + name,
+                Folder = new AccFolder { Name = folder, Project = Project }
+            };
+        }
+
+        [Test]
+        public static void LineIsExactlyTheFormatBatchToolsRead()
+        {
+            // A line taken from a list Bird Tools wrote for this project.
+            AccModel model = Model("DG-DSQ-311-0513-SSA-DDE-DR-A00-0048000.rvt", "WIP", "2AE3B61F-9365-49a7-892c-b9211d7141da");
+            Assert.Equal(
+                "file:,Autodesk Docs://DIRIYAH SQUARE-AGA/DG-DSQ-311-0513-SSA-DDE-DR-A00-0048000.rvt,BIM 360 Model,5b2de991-6e0b-4138-b0e3-531c41bafd9e,2ae3b61f-9365-49a7-892c-b9211d7141da,,US",
+                CloudModelList.Line(model), "line");
+
+            model.Folder.Project = new AccProject { Name = "P" };
+            Assert.True(CloudModelList.Line(model).EndsWith(",,US"), "region falls back to US when ACC does not say");
+        }
+
+        [Test]
+        public static void OnlyOriginalWorksharedCloudModelsAreListed()
+        {
+            const string a = "00000001-9365-49a7-892c-b9211d7141da", b = "00000002-9365-49a7-892c-b9211d7141da",
+                         c = "00000003-9365-49a7-892c-b9211d7141da", d = "00000004-9365-49a7-892c-b9211d7141da";
+            var models = new List<AccModel>
+            {
+                Model("ME.rvt", "WIP", a),
+                Model("ME.rvt", "Consumed", b, copyOf: "urn:WIP/ME.rvt"),
+                Model("Single.rvt", "WIP", c, type: "singleuser"),
+                Model("Uploaded.rvt", "WIP", null, type: null),
+                Model("NoType.rvt", "WIP", d, type: null),
+                Model("ME again.rvt", "Z", a)
+            };
+            List<ModelListEntry> entries = CloudModelList.Decide(models);
+            ModelListStatus Of(string name, string folder) => entries.Single(e => e.Model.Name == name && e.Model.Folder.Name == folder).Status;
+
+            Assert.Equal(ModelListStatus.Listed, Of("ME.rvt", "WIP"), "workshared original");
+            Assert.Equal(ModelListStatus.Copy, Of("ME.rvt", "Consumed"), "consumed copy");
+            Assert.Equal(ModelListStatus.NotWorkshared, Of("Single.rvt", "WIP"), "cloud model without worksharing");
+            Assert.Equal(ModelListStatus.UploadedFile, Of("Uploaded.rvt", "WIP"), "uploaded .rvt");
+            Assert.Equal(ModelListStatus.Listed, Of("NoType.rvt", "WIP"), "a cloud model ACC does not describe is kept, not dropped");
+            Assert.Equal(ModelListStatus.Duplicate, Of("ME again.rvt", "Z"), "same model GUID twice");
+
+            List<string> lines = CloudModelList.Lines(entries);
+            Assert.Equal(2, lines.Count, "listed lines");
+            Assert.True(lines[0].Contains("/ME.rvt,") && lines[1].Contains("/NoType.rvt,"), "sorted by file name");
+            Assert.True(CloudModelList.Summary(entries).StartsWith("2 workshared cloud model(s) listed out of 6"), "summary");
+        }
+
+        [Test]
+        public static void WholeProjectMeansProjectFilesWhenVisible()
+        {
+            var plans = new AccFolder { Name = "Plans" };
+            var files = new AccFolder { Name = "Project Files" };
+            var partial = new AccFolder { Name = "B028_MEPF" };
+            Assert.Equal(1, CloudModelList.WholeProjectRoots(new[] { plans, files }).Count, "only Project Files");
+            Assert.True(CloudModelList.WholeProjectRoots(new[] { plans, files })[0] == files, "Project Files chosen");
+            Assert.Equal(2, CloudModelList.WholeProjectRoots(new[] { plans, partial }).Count, "partial permissions: every top folder");
+        }
+
+        [Test]
+        public static void ModelTypeComesFromTheVersionAndFilesGetProperNames()
+        {
+            object version = Json.Parse(@"{ ""id"": ""v1"", ""attributes"": { ""name"": ""A.rvt"", ""extension"": { ""data"": {
+                ""modelType"": ""singleuser"", ""projectGuid"": """ + ProjectGuid + @""", ""modelGuid"": ""00000001-9365-49a7-892c-b9211d7141da"" } } } }");
+            AccModel model = AccParser.Model("urn:i1", version, new AccFolder { Name = "WIP", Project = Project });
+            Assert.Equal("singleuser", model.ModelType, "model type");
+            Assert.True(model.IsCloudModel && !model.IsWorkshared, "single-user cloud model is not workshared");
+
+            Assert.Equal("A_B_rvt_list.txt", CloudModelList.FileNameFor("A/B"), "safe file name");
+            Assert.True(CloudModelList.DetailsPathFor(@"C:\x\P_rvt_list.txt").EndsWith(@"x\P_rvt_list_details.csv"), "details path");
+        }
+    }
 }

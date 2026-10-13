@@ -1,0 +1,33 @@
+<UserControl x:Class="AB.LinkManager.Addin.UI.ModelListTab"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:AB.LinkManager.Addin.UI">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Theme.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <DockPanel>
+    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+      <TextBlock Style="{StaticResource Heading}" Text="Cloud model list for batch tools" />
+      <TextBlock Style="{StaticResource Hint}"
+                 Text="Writes one line per workshared cloud model of the project - the list Bird Tools (DynamoMultiplayer, Navis Exporter) import:   file:,Autodesk Docs://Project/Model.rvt,BIM 360 Model,project GUID,model GUID,,region" />
+      <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,0"
+                 Text="Listed: original workshared cloud models. Left out: copies (Design Collaboration Consumed / Shared packages, files copied between projects), cloud models without worksharing and uploaded .rvt files. A details CSV saved next to the list shows every .rvt found and why it was listed or skipped." />
+    </StackPanel>
+
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+      <Button Style="{StaticResource Primary}" Content="Export the whole project..." Click="ExportProject_Click" MinWidth="190"
+              ToolTip="Reads every folder of the project you can see (Project Files). A large project takes a few minutes; Revit stays usable." />
+      <Button Content="Export the selected folder..." Click="ExportFolder_Click"
+              ToolTip="Reads only the folder selected in the tree and the folders below it." />
+      <Button x:Name="OpenButton" Content="Open the folder" Click="Open_Click" Visibility="Collapsed" />
+      <TextBlock x:Name="ResultText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Muted}" Margin="6,0,0,0" />
+    </DockPanel>
+
+    <ui:AccBrowser x:Name="Browser" />
+  </DockPanel>
+</UserControl>

@@ -43,6 +43,15 @@ Part of the **AB Adv Tools** suite for Revit 2022 - 2027. A fork of
 - Open a preset in another model: it shows which models are linked already, and **Link the missing models**
   links the rest with the preset's options. No ACC browsing needed - a preset holds each model's cloud identity.
 
+**Model List**
+- Writes the workshared cloud models of an ACC project - the whole project or one folder with everything below
+  it - as the text list batch tools read (the format of Bird Tools' DynamoMultiplayer and Navis Exporter):
+  `file:,Autodesk Docs://Project/Model.rvt,BIM 360 Model,projectGuid,modelGuid,,region`.
+- Lists the original workshared cloud models; copies (Consumed / Shared packages, files copied between projects),
+  cloud models without worksharing and uploaded .rvt files are left out. A details CSV beside the list shows
+  every .rvt found and why it was listed or skipped.
+- Only reads ACC, so it works from any open model.
+
 ## The workset pattern
 
 Type any text with tokens; the preview shows the result live, typos are flagged, and any row in the list
@@ -102,7 +111,7 @@ dotnet run --project tests\AB.LinkManager.Core.Tests
 | Folder | |
 |---|---|
 | `src/AB.LinkManager.Core` | **Revit-free and reusable**: `AccClient` (APS hubs/projects/folders/models/versions - give it any token), `Json`, `WorksetPattern`, `LinkPreset`, `ReloadMatcher`, `Csv`. netstandard2.0, no packages. |
-| `src/AB.LinkManager.Addin` | Revit add-in: `Revit/` (link catalog, creator, actions), `Acc/AutodeskSession` (the token), `Infrastructure/RevitTask` (await Revit API calls from a modeless window), `UI/` (window, three tabs, reusable `AccBrowser`). |
+| `src/AB.LinkManager.Addin` | Revit add-in: `Revit/` (link catalog, creator, actions), `Acc/AutodeskSession` (the token), `Infrastructure/RevitTask` (await Revit API calls from a modeless window), `UI/` (window, four tabs, reusable `AccBrowser`). |
 | `tests/` | Self-test of the Core, no test framework: `dotnet run`. |
 | `tools/` | Icons, dev builds, live tests through the Revit MCP bridge (`tools/revit-bridge`). |
 | `shared/ABAdvTools` | AB Adv Tools kit (vendored; edit it in the kit repository). |

@@ -399,6 +399,7 @@ namespace AB.LinkManager.Core.Acc
                 ModifiedBy = Json.Str(version, "attributes", "lastModifiedUserName"),
                 ProjectGuid = Json.Str(version, "attributes", "extension", "data", "projectGuid"),
                 ModelGuid = Json.Str(version, "attributes", "extension", "data", "modelGuid"),
+                ModelType = Json.Str(version, "attributes", "extension", "data", "modelType"),
                 RevitVersion = (int)(Json.Long(version, "attributes", "extension", "data", "revitProjectVersion") ?? 0),
                 OriginalItemId = Json.Str(version, "attributes", "extension", "data", "originalItemUrn"),
                 Folder = folder

@@ -10,7 +10,7 @@ using Autodesk.Revit.UI;
 namespace AB.LinkManager.Addin.UI
 {
     /// <summary>
-    /// The one window: three tabs over a shared LinkSession. The window owns "busy": while a step runs,
+    /// The one window: four tabs over a shared LinkSession. The window owns "busy": while a step runs,
     /// the tabs are disabled, the status bar says what is happening, and errors end up in the status bar
     /// (and the log) instead of escaping into Revit.
     /// </summary>
@@ -19,6 +19,7 @@ namespace AB.LinkManager.Addin.UI
         private readonly LinkSession _session;
         private bool _busy;
         private bool _stopRequested;
+        private const string DefaultStopLabel = "Stop after this model";
 
         internal LinkManagerWindow(UIApplication uiapp, Document doc)
         {
@@ -34,6 +35,7 @@ namespace AB.LinkManager.Addin.UI
             LinkTab.Attach(_session);
             ManageTab.Attach(_session);
             PresetsTab.Attach(_session);
+            ModelListTab.Attach(_session);
             _session.LinksChanged += UpdateHeader;
 
             Loaded += async (s, e) => await StartAsync();
@@ -93,7 +95,7 @@ namespace AB.LinkManager.Addin.UI
         /// Runs one step of work. While it runs the tabs are disabled (so a second step cannot start), and
         /// anything it throws becomes a red status line - it never reaches Revit.
         /// </summary>
-        internal async Task RunAsync(string status, Func<Task> work, bool stoppable = false)
+        internal async Task RunAsync(string status, Func<Task> work, bool stoppable = false, string stopLabel = null)
         {
             if (_busy) return;
             _busy = true;
@@ -101,6 +103,7 @@ namespace AB.LinkManager.Addin.UI
             Tabs.IsEnabled = false;
             StopButton.Visibility = stoppable ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
             StopButton.IsEnabled = true;
+            StopButton.Content = stopLabel ?? DefaultStopLabel;
             SetStatus(status);
             try
             {

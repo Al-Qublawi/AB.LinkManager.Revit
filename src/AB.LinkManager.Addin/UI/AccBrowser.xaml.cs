@@ -52,6 +52,9 @@ namespace AB.LinkManager.Addin.UI
 
         internal AccProject SelectedProject => ProjectBox.SelectedItem as AccProject;
         internal AccFolder SelectedFolder => _selected?.Folder;
+
+        /// <summary>The top folders of the selected project that the user can see (empty until they are read).</summary>
+        internal IReadOnlyList<AccFolder> TopFolders => _roots.Select(n => n.Folder).ToList();
         internal bool IncludeSubfolders => SubfoldersBox.IsChecked == true;
 
         /// <summary>The model highlighted in the list (not ticked) - for picking one model by hand.</summary>

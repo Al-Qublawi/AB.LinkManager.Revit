@@ -44,6 +44,9 @@
       <TabItem Header="  Presets  ">
         <ui:PresetsTab x:Name="PresetsTab" />
       </TabItem>
+      <TabItem Header="  Model List  ">
+        <ui:ModelListTab x:Name="ModelListTab" />
+      </TabItem>
     </TabControl>
   </DockPanel>
 </Window>

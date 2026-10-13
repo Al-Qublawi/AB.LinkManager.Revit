@@ -78,6 +78,18 @@ namespace AB.LinkManager.Core.Acc
         public bool IsCloudModel => Guid.TryParse(ProjectGuid, out _) && Guid.TryParse(ModelGuid, out _);
 
         /// <summary>
+        /// How the cloud model is shared (attributes.extension.data.modelType): "multiuser" for a workshared
+        /// cloud model, "singleuser" for a cloud model saved without worksharing. Empty for an uploaded file.
+        /// </summary>
+        public string ModelType { get; set; }
+
+        /// <summary>
+        /// A cloud model several people work in (Revit Cloud Worksharing). Only a clear "singleuser" says
+        /// otherwise, so a cloud model ACC does not describe still counts.
+        /// </summary>
+        public bool IsWorkshared => IsCloudModel && !string.Equals(ModelType, "singleuser", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
         /// The item this file was copied from (attributes.extension.data.originalItemUrn); empty or equal
         /// to ItemId for an original.
         /// </summary>
