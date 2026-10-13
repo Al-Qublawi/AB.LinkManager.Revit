@@ -30,7 +30,8 @@ repo `Al-Qublawi/AB.AdvTools.Kit` - change it there, then run its `tools/sync-ki
   my approval"): where a feature lives, what it includes, what to run in his Revit, where files go, commits and
   pushes. Offer the options and wait. Never touch the model he has open - live tests use background documents.
 - Model List tab (2026-10-13, his choices): a tab in this add-in, not a separate one; **workshared originals
-  only**, no option boxes; shipped as 2.1.0.
+  only**, no option boxes; **never list anything inside a folder named "Consumed"**, original or not
+  (`CloudModelList.IsInConsumedFolder`); shipped as 2.1.0.
 
 ## Layout
 
@@ -93,10 +94,11 @@ repo `Al-Qublawi/AB.AdvTools.Kit` - change it there, then run its `tools/sync-ki
   Worksharing model ("singleuser" = cloud model without worksharing; none in this project); uploaded .rvt have
   no extension data. The owner's account sees no "Project Files" in DIRIYAH SQUARE-AGA but 58 top folders
   (Shared, 00_IFC -EIs, 02.0x_Package, Bxxx_MEPF...): "whole project" = `CloudModelList.WholeProjectRoots`.
-  Whole walk: 2,753 .rvt in 107 s -> 331 originals listed, 686 copies (404 in Shared), 1,736 uploaded. Lines
+  Whole walk: 2,753 .rvt in 107 s -> 331 originals (330 listed, 1 in a Consumed folder), 686 copies (404 in Shared), 1,736 uploaded. Lines
   are byte-identical to a list Bird Tools wrote (UTF-8 BOM, CRLF, no folders in the path, lower-case GUIDs).
-  One name is listed twice: `...DR-A00-0027000.rvt` in `B027_MEPF` (v4) and `B027_MEPF / Consumed` (v18) are
-  two ORIGINAL models with different GUIDs - a model saved into a Consumed folder is not a copy.
+  `...DR-A00-0027000.rvt` exists as two ORIGINAL models with different GUIDs, in `B027_MEPF` (v4) and in
+  `B027_MEPF / Consumed` (v18; `Shared / B027_MEPF` holds a copy of that one) - a model saved into a Consumed
+  folder is not a copy, which is why the Consumed-folder rule exists.
 
 ## Live test (how)
 

@@ -13,6 +13,7 @@ namespace AB.LinkManager.Core.Acc
         UploadedFile,
         NotWorkshared,
         Copy,
+        ConsumedFolder,
         Duplicate
     }
 
@@ -38,6 +39,7 @@ namespace AB.LinkManager.Core.Acc
                     case ModelListStatus.UploadedFile: return "Skipped - uploaded file, not a cloud model";
                     case ModelListStatus.NotWorkshared: return "Skipped - cloud model without worksharing";
                     case ModelListStatus.Copy: return "Skipped - copy of another model";
+                    case ModelListStatus.ConsumedFolder: return "Skipped - in a Consumed folder";
                     default: return "Skipped - same model already listed";
                 }
             }
@@ -54,13 +56,15 @@ namespace AB.LinkManager.Core.Acc
     ///
     /// Listed are the ORIGINAL workshared cloud models. Left out, each with its reason in the details file:
     /// uploaded .rvt files (no cloud identity), cloud models saved without worksharing, copies (Design
-    /// Collaboration "Consumed" / "Shared" packages, files copied between projects) and a second file
-    /// with the identity of one already listed.
+    /// Collaboration "Consumed" / "Shared" packages, files copied between projects), anything inside a
+    /// folder named "Consumed" (the owner's rule: a model saved there is not a working model even when it
+    /// is an original) and a second file with the identity of one already listed.
     /// </summary>
     public static class CloudModelList
     {
         public const string ModelKind = "BIM 360 Model";
         public const string DefaultRegion = "US";
+        public const string ConsumedFolderName = "Consumed";
 
         /// <summary>
         /// The folders to read for "the whole project": "Project Files" when the user can see it, otherwise
@@ -86,11 +90,20 @@ namespace AB.LinkManager.Core.Acc
                     !model.IsCloudModel ? ModelListStatus.UploadedFile
                     : !model.IsWorkshared ? ModelListStatus.NotWorkshared
                     : model.IsCopy ? ModelListStatus.Copy
+                    : IsInConsumedFolder(model) ? ModelListStatus.ConsumedFolder
                     : !listed.Add(model.ModelGuid.Trim()) ? ModelListStatus.Duplicate
                     : ModelListStatus.Listed;
                 entries.Add(new ModelListEntry(model, status));
             }
             return entries;
+        }
+
+        /// <summary>True when the model's folder, or any folder above it, is named "Consumed".</summary>
+        public static bool IsInConsumedFolder(AccModel model)
+        {
+            for (AccFolder folder = model.Folder; folder != null; folder = folder.Parent)
+                if (string.Equals((folder.Name ?? string.Empty).Trim(), ConsumedFolderName, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         /// <summary>The line of one cloud model.</summary>
@@ -154,6 +167,7 @@ namespace AB.LinkManager.Core.Acc
             int Count(ModelListStatus s) => entries.Count(e => e.Status == s);
             var skipped = new List<string>();
             if (Count(ModelListStatus.Copy) > 0) skipped.Add(Count(ModelListStatus.Copy) + " copies");
+            if (Count(ModelListStatus.ConsumedFolder) > 0) skipped.Add(Count(ModelListStatus.ConsumedFolder) + " in Consumed folders");
             if (Count(ModelListStatus.NotWorkshared) > 0) skipped.Add(Count(ModelListStatus.NotWorkshared) + " without worksharing");
             if (Count(ModelListStatus.UploadedFile) > 0) skipped.Add(Count(ModelListStatus.UploadedFile) + " uploaded files");
             if (Count(ModelListStatus.Duplicate) > 0) skipped.Add(Count(ModelListStatus.Duplicate) + " repeated");

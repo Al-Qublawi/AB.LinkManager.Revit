@@ -281,6 +281,16 @@ namespace AB.LinkManager.Core.Tests
             };
         }
 
+        /// <summary>A model below nested folders, e.g. Deep("A.rvt", guid, "B027_MEPF", "Consumed").</summary>
+        private static AccModel Deep(string name, string modelGuid, params string[] folders)
+        {
+            AccFolder folder = null;
+            foreach (string f in folders) folder = new AccFolder { Name = f, Project = Project, Parent = folder };
+            AccModel model = Model(name, folders[folders.Length - 1], modelGuid);
+            model.Folder = folder;
+            return model;
+        }
+
         [Test]
         public static void LineIsExactlyTheFormatBatchToolsRead()
         {
@@ -306,7 +316,10 @@ namespace AB.LinkManager.Core.Tests
                 Model("Single.rvt", "WIP", c, type: "singleuser"),
                 Model("Uploaded.rvt", "WIP", null, type: null),
                 Model("NoType.rvt", "WIP", d, type: null),
-                Model("ME again.rvt", "Z", a)
+                Model("ME again.rvt", "Z", a),
+                Model("DR.rvt", "consumed", "00000005-9365-49a7-892c-b9211d7141da"),
+                Deep("FP.rvt", "00000006-9365-49a7-892c-b9211d7141da", "B027_MEPF", "Consumed", "B027_ME"),
+                Deep("PL.rvt", "00000007-9365-49a7-892c-b9211d7141da", "B027_MEPF", "Not Consumed")
             };
             List<ModelListEntry> entries = CloudModelList.Decide(models);
             ModelListStatus Of(string name, string folder) => entries.Single(e => e.Model.Name == name && e.Model.Folder.Name == folder).Status;
@@ -317,11 +330,15 @@ namespace AB.LinkManager.Core.Tests
             Assert.Equal(ModelListStatus.UploadedFile, Of("Uploaded.rvt", "WIP"), "uploaded .rvt");
             Assert.Equal(ModelListStatus.Listed, Of("NoType.rvt", "WIP"), "a cloud model ACC does not describe is kept, not dropped");
             Assert.Equal(ModelListStatus.Duplicate, Of("ME again.rvt", "Z"), "same model GUID twice");
+            Assert.Equal(ModelListStatus.ConsumedFolder, Of("DR.rvt", "consumed"), "an ORIGINAL saved in a Consumed folder is skipped too");
+            Assert.Equal(ModelListStatus.ConsumedFolder, Of("FP.rvt", "B027_ME"), "Consumed anywhere above the model");
+            Assert.Equal(ModelListStatus.Listed, Of("PL.rvt", "Not Consumed"), "only a folder named exactly Consumed");
 
             List<string> lines = CloudModelList.Lines(entries);
-            Assert.Equal(2, lines.Count, "listed lines");
-            Assert.True(lines[0].Contains("/ME.rvt,") && lines[1].Contains("/NoType.rvt,"), "sorted by file name");
-            Assert.True(CloudModelList.Summary(entries).StartsWith("2 workshared cloud model(s) listed out of 6"), "summary");
+            Assert.Equal(3, lines.Count, "listed lines");
+            Assert.True(lines[0].Contains("/ME.rvt,") && lines[1].Contains("/NoType.rvt,") && lines[2].Contains("/PL.rvt,"), "sorted by file name");
+            Assert.True(CloudModelList.Summary(entries).StartsWith("3 workshared cloud model(s) listed out of 9"), "summary");
+            Assert.True(CloudModelList.Summary(entries).Contains("2 in Consumed folders"), "summary names the Consumed rule");
         }
 
         [Test]

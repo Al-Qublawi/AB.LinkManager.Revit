@@ -48,7 +48,7 @@ Part of the **AB Adv Tools** suite for Revit 2022 - 2027. A fork of
   it - as the text list batch tools read (the format of Bird Tools' DynamoMultiplayer and Navis Exporter):
   `file:,Autodesk Docs://Project/Model.rvt,BIM 360 Model,projectGuid,modelGuid,,region`.
 - Lists the original workshared cloud models; copies (Consumed / Shared packages, files copied between projects),
-  cloud models without worksharing and uploaded .rvt files are left out. A details CSV beside the list shows
+  everything inside a folder named "Consumed", cloud models without worksharing and uploaded .rvt files are left out. A details CSV beside the list shows
   every .rvt found and why it was listed or skipped.
 - Only reads ACC, so it works from any open model.
 

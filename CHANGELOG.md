@@ -8,10 +8,11 @@
 - **Export the whole project** (every folder you can see) or **the selected folder** with everything below it.
   Works from any open model, local ones too - it only reads ACC. Stoppable.
 - Listed: original workshared cloud models. Left out: copies (Design Collaboration Consumed / Shared packages,
-  files copied between projects), cloud models without worksharing, uploaded .rvt files. A details CSV next to
-  the list shows every .rvt found, its folder and why it was listed or skipped.
-- Live on DIRIYAH SQUARE-AGA (Revit 2026.5): 58 top folders, 2,753 .rvt read in 107 s - 331 listed, 686 copies
-  and 1,736 uploaded files skipped; lines identical to a list Bird Tools wrote for the same models.
+  files copied between projects), **everything inside a folder named "Consumed"** (also an original saved
+  there), cloud models without worksharing, uploaded .rvt files. A details CSV next to the list shows every
+  .rvt found, its folder and why it was listed or skipped.
+- Live on DIRIYAH SQUARE-AGA (Revit 2026.5): 58 top folders, 2,753 .rvt read in 107 s - 330 listed; 686 copies,
+  1 model in a Consumed folder and 1,736 uploaded files skipped; lines identical to a list Bird Tools wrote for the same models.
 
 ## 2.0.1 - 2026-10-06
 
