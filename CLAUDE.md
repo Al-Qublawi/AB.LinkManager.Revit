@@ -102,6 +102,11 @@ repo `Al-Qublawi/AB.AdvTools.Kit` - change it there, then run its `tools/sync-ki
 
 ## Live test (how)
 
+**With AB Revit MCP 1.6.0+ (preferred):** `tools/revit-bridge/README.md`, files in `tools/revit-bridge/ab-mcp` -
+`revit_run_assembly_method` for `Probe` / `Start`, `revit_execute_code` (`"transaction": "none"`) with
+`report.cs` unchanged. Needs the human to open the server flag and Code exec. Not yet run live this way.
+The older way:
+
 Revit open with a blank project active and the **Revit MCP Switch** on (`send_code_to_revit` runs inside a
 transaction on the ACTIVE document - never change it). Snippets in `tools/revit-bridge/`.
 

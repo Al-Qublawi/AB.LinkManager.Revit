@@ -1,0 +1,27 @@
+{
+  "tool": "revit_run_assembly_method",
+  "note": "Set the project, folder and the two small cloud models first. Start returns at once; the test runs in its own ExternalEvent - read the result with report.cs. Add \"confirm\": true once the human approved this run. Replace <N> with the dev build number.",
+  "arguments": {
+    "assemblyPath": "%LOCALAPPDATA%\\Temp\\ABLinkDev\\v<N>\\AB.LinkManager.Addin.dll",
+    "typeName": "AB.LinkManager.Addin.Diagnostics.DevHarness",
+    "methodName": "Start",
+    "arguments": [
+      {
+        "application": true
+      },
+      {
+        "string": "AGA P3.B SSA_Test 01"
+      },
+      {
+        "string": "Project Files/WIP.MODELS.R2026/03. P03/B028/B028_AR/Consumed/B028_ME"
+      },
+      {
+        "string": "PL MODEL_TEST.rvt"
+      },
+      {
+        "string": "ME MODEL_TEST.rvt"
+      }
+    ],
+    "description": "AB Link Manager dev build <N>: live link test on its own throwaway host"
+  }
+}

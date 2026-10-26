@@ -1,0 +1,10 @@
+{
+  "tool": "revit_run_assembly_method",
+  "note": "Read-only: changes nothing anywhere. Add \"confirm\": true once the human approved this run. Replace <N> with the dev build number.",
+  "arguments": {
+    "assemblyPath": "%LOCALAPPDATA%\\Temp\\ABLinkDev\\v<N>\\AB.LinkManager.Addin.dll",
+    "typeName": "AB.LinkManager.Addin.Diagnostics.DevHarness",
+    "methodName": "Probe",
+    "description": "AB Link Manager dev build <N>: sign-in, ACC hubs/projects, cloud regions (read-only)"
+  }
+}
