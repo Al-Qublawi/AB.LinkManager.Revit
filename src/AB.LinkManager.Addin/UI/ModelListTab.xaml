@@ -16,7 +16,7 @@
       <TextBlock Style="{StaticResource Hint}"
                  Text="Writes one line per workshared cloud model of the project - the list Bird Tools (DynamoMultiplayer, Navis Exporter) import:   file:,Autodesk Docs://Project/Model.rvt,BIM 360 Model,project GUID,model GUID,,region" />
       <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,0"
-                 Text="Listed: original workshared cloud models. Left out: copies (Design Collaboration Consumed / Shared packages, files copied between projects), everything inside a folder named Consumed, cloud models without worksharing and uploaded .rvt files. A details CSV saved next to the list shows every .rvt found and why it was listed or skipped." />
+                 Text="Whole project or folder: original workshared cloud models. Left out: copies (Design Collaboration Consumed / Shared packages, files copied between projects), everything inside a folder named Consumed, cloud models without worksharing and uploaded .rvt files. Ticked models: exactly the ones you tick. A details CSV with the folder and both GUIDs of each model is saved next to the list." />
     </StackPanel>
 
     <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
@@ -24,6 +24,8 @@
               ToolTip="Reads every folder of the project you can see (Project Files). A large project takes a few minutes; Revit stays usable." />
       <Button Content="Export the selected folder..." Click="ExportFolder_Click"
               ToolTip="Reads only the folder selected in the tree and the folders below it." />
+      <Button x:Name="TickedButton" Content="Export the ticked models..." Click="ExportTicked_Click" IsEnabled="False"
+              ToolTip="Writes exactly the models you ticked, also copies and models in Consumed folders. Ticks are kept when you open another folder. Uploaded .rvt files have no GUIDs and cannot be ticked." />
       <Button x:Name="OpenButton" Content="Open the folder" Click="Open_Click" Visibility="Collapsed" />
       <TextBlock x:Name="ResultText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Muted}" Margin="6,0,0,0" />
     </DockPanel>

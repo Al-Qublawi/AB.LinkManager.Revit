@@ -50,6 +50,8 @@ Part of the **AB Adv Tools** suite for Revit 2022 - 2027. A fork of
 - Lists the original workshared cloud models; copies (Consumed / Shared packages, files copied between projects),
   everything inside a folder named "Consumed", cloud models without worksharing and uploaded .rvt files are left out. A details CSV beside the list shows
   every .rvt found and why it was listed or skipped.
+- Or **export only the models you tick**, from any folders: exactly those are listed, copies and Consumed ones too
+  (an uploaded .rvt has no GUIDs and cannot be ticked).
 - Only reads ACC, so it works from any open model.
 
 ## The workset pattern

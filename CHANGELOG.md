@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.2.0 - 2026-12-22
+
+**Model List: export only the models you tick**
+- Tick models in any folder, then **Export the ticked models (n)...** - the same list and details CSV (project GUID,
+  model GUID) as the other exports. Ticks are kept when another folder or project is opened.
+- What you tick is what you get: copies, models in Consumed folders, cloud models without worksharing, models already
+  linked and the open model can all be ticked; the Note column says what each one is. Uploaded .rvt files have no
+  GUIDs and cannot be ticked. The whole-project and folder exports keep their rules.
+
 ## 2.1.0 - 2026-10-13
 
 **Model List** (new tab)

@@ -59,6 +59,9 @@ namespace AB.LinkManager.Core.Acc
     /// Collaboration "Consumed" / "Shared" packages, files copied between projects), anything inside a
     /// folder named "Consumed" (the owner's rule: a model saved there is not a working model even when it
     /// is an original) and a second file with the identity of one already listed.
+    ///
+    /// Those rules are for a whole project or folder (Decide). Models ticked one by one are listed as ticked
+    /// (Ticked).
     /// </summary>
     public static class CloudModelList
     {
@@ -97,6 +100,31 @@ namespace AB.LinkManager.Core.Acc
             }
             return entries;
         }
+
+        /// <summary>
+        /// The entries for models the user ticked by hand: every one that has GUIDs is listed, also copies,
+        /// models in a Consumed folder and models without worksharing - the tick is the decision, so the
+        /// rules of Decide do not apply. Only uploaded files stay out: they have no GUIDs to write.
+        /// </summary>
+        public static List<ModelListEntry> Ticked(IEnumerable<AccModel> models)
+        {
+            return (models ?? Enumerable.Empty<AccModel>())
+                .OrderBy(m => m.Folder?.Path, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(m => new ModelListEntry(m, m.IsCloudModel ? ModelListStatus.Listed : ModelListStatus.UploadedFile))
+                .ToList();
+        }
+
+        /// <summary>Why a model cannot be ticked for the list; null when it can.</summary>
+        public static string WhyNotTickable(AccModel model) =>
+            model.IsCloudModel ? null : "Uploaded file - it has no GUIDs in ACC";
+
+        /// <summary>What a tickable model is when it is not an ordinary working model; empty when it is one.</summary>
+        public static string NoteFor(AccModel model) =>
+            model.IsCopy ? "Copy of another model"
+            : IsInConsumedFolder(model) ? "In a Consumed folder"
+            : model.IsCloudModel && !model.IsWorkshared ? "Cloud model without worksharing"
+            : string.Empty;
 
         /// <summary>True when the model's folder, or any folder above it, is named "Consumed".</summary>
         public static bool IsInConsumedFolder(AccModel model)
@@ -173,6 +201,16 @@ namespace AB.LinkManager.Core.Acc
             if (Count(ModelListStatus.Duplicate) > 0) skipped.Add(Count(ModelListStatus.Duplicate) + " repeated");
             return Count(ModelListStatus.Listed) + " workshared cloud model(s) listed out of " + entries.Count + " .rvt file(s)" +
                    (skipped.Count > 0 ? " - skipped: " + string.Join(", ", skipped) : string.Empty);
+        }
+
+        /// <summary>
+        /// A file name for a list of ticked models: "My Project_ticked_rvt_list.txt" - never the name of the
+        /// whole project's list, so one does not replace the other. Ticks can span projects.
+        /// </summary>
+        public static string FileNameForTicked(IEnumerable<AccModel> models)
+        {
+            List<string> projects = models.Select(m => m.Project?.Name ?? "Project").Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            return FileNameFor((projects.Count == 1 ? projects[0] : "Several projects") + "_ticked");
         }
 
         /// <summary>A file name for the project's list: "My Project_rvt_list.txt".</summary>

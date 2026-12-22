@@ -342,6 +342,35 @@ namespace AB.LinkManager.Core.Tests
         }
 
         [Test]
+        public static void TickedModelsAreListedAsTicked()
+        {
+            AccModel original = Model("B.rvt", "WIP", "00000001-9365-49a7-892c-b9211d7141da");
+            AccModel copy = Model("A.rvt", "Shared", "00000002-9365-49a7-892c-b9211d7141da", copyOf: "urn:WIP/A.rvt");
+            AccModel single = Model("C.rvt", "WIP", "00000003-9365-49a7-892c-b9211d7141da", type: "singleuser");
+            AccModel consumed = Deep("D.rvt", "00000004-9365-49a7-892c-b9211d7141da", "B027_MEPF", "Consumed");
+            AccModel uploaded = Model("E.rvt", "WIP", null, type: null);
+
+            List<ModelListEntry> entries = CloudModelList.Ticked(new[] { original, copy, single, consumed, uploaded });
+            List<string> lines = CloudModelList.Lines(entries);
+            Assert.Equal(4, lines.Count, "every ticked model with GUIDs is listed, whatever it is");
+            Assert.Equal(CloudModelList.Line(copy), lines[0], "same line format, sorted by file name");
+            Assert.Equal(ModelListStatus.UploadedFile, entries.Single(e => e.Model == uploaded).Status, "no GUIDs, no line");
+
+            Assert.True(CloudModelList.WhyNotTickable(uploaded) != null, "an uploaded file cannot be ticked");
+            Assert.True(new[] { original, copy, single, consumed }.All(m => CloudModelList.WhyNotTickable(m) == null), "everything else can");
+            Assert.Equal(string.Empty, CloudModelList.NoteFor(original), "nothing to say about an original");
+            Assert.Equal("Copy of another model", CloudModelList.NoteFor(copy), "copy note");
+            Assert.Equal("Cloud model without worksharing", CloudModelList.NoteFor(single), "not workshared note");
+            Assert.Equal("In a Consumed folder", CloudModelList.NoteFor(consumed), "Consumed note");
+
+            string name = original.Project.Name;
+            Assert.Equal(CloudModelList.FileNameFor(name + "_ticked"), CloudModelList.FileNameForTicked(new[] { original, copy }), "one project");
+            AccModel other = Model("F.rvt", "WIP", "00000005-9365-49a7-892c-b9211d7141da");
+            other.Folder.Project = new AccProject { Name = "Other" };
+            Assert.Equal("Several projects_ticked_rvt_list.txt", CloudModelList.FileNameForTicked(new[] { original, other }), "ticks from two projects");
+        }
+
+        [Test]
         public static void WholeProjectMeansProjectFilesWhenVisible()
         {
             var plans = new AccFolder { Name = "Plans" };

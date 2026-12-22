@@ -15,8 +15,8 @@ using Microsoft.Win32;
 namespace AB.LinkManager.Addin.UI
 {
     /// <summary>
-    /// "Model List": writes the workshared cloud models of an ACC project - the whole project or one
-    /// folder with everything below it - as the text list batch tools read (see CloudModelList).
+    /// "Model List": writes the workshared cloud models of an ACC project - the whole project, one folder
+    /// with everything below it, or just the ticked models - as the text list batch tools read (see CloudModelList).
     /// It only reads ACC; the open model is not involved, so it works from any model, local ones too.
     /// </summary>
     public partial class ModelListTab : UserControl
@@ -40,7 +40,17 @@ namespace AB.LinkManager.Addin.UI
         internal void Attach(LinkSession session)
         {
             _session = session;
-            Browser.Attach(session, allowTicks: false);
+            Browser.Attach(session, whyNotTickable: CloudModelList.WhyNotTickable, noteFor: CloudModelList.NoteFor);
+            Browser.TicksChanged += UpdateTickedButton;
+            UpdateTickedButton();
+        }
+
+        /// <summary>The button counts every tick, also of models in folders (or projects) not shown now - they are all exported.</summary>
+        private void UpdateTickedButton()
+        {
+            int ticked = Browser.TickedModels.Count;
+            TickedButton.IsEnabled = ticked > 0;
+            TickedButton.Content = ticked > 0 ? "Export the ticked models (" + ticked + ")..." : "Export the ticked models...";
         }
 
         private async void ExportProject_Click(object sender, RoutedEventArgs e)
@@ -59,17 +69,59 @@ namespace AB.LinkManager.Addin.UI
             await ExportAsync(folder.Project, new List<AccFolder> { folder }, folder.Path);
         }
 
+        private async void ExportTicked_Click(object sender, RoutedEventArgs e)
+        {
+            IReadOnlyList<AccModel> ticked = Browser.TickedModels;
+            if (ticked.Count == 0) { _session.SetStatus("Tick the models to export first.", true); return; }
+            string path = AskForFile(CloudModelList.FileNameForTicked(ticked));
+            if (path != null) await ExportTickedToAsync(path, ticked);
+        }
+
         private async Task ExportAsync(AccProject project, List<AccFolder> roots, string what)
+        {
+            string path = AskForFile(CloudModelList.FileNameFor(project.Name));
+            if (path != null) await ExportToAsync(path, roots, what);
+        }
+
+        /// <summary>The file to write, starting in the folder used last; null when the user cancels.</summary>
+        private string AskForFile(string suggestedName)
         {
             var dialog = new SaveFileDialog
             {
                 Title = "Save the cloud model list",
                 Filter = "Model list (*.txt)|*.txt",
-                FileName = CloudModelList.FileNameFor(project.Name)
+                FileName = suggestedName
             };
             if (Directory.Exists(UserSettings.ModelListFolder)) dialog.InitialDirectory = UserSettings.ModelListFolder;
-            if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-            await ExportToAsync(dialog.FileName, roots, what);
+            return dialog.ShowDialog(Window.GetWindow(this)) == true ? dialog.FileName : null;
+        }
+
+        /// <summary>Writes the ticked models. ACC was read when they were listed, so nothing is read again.</summary>
+        internal async Task ExportTickedToAsync(string path, IReadOnlyList<AccModel> ticked)
+        {
+            await _session.RunAsync("Saving the ticked models...", () =>
+            {
+                List<ModelListEntry> entries = CloudModelList.Ticked(ticked);
+                int written = WriteFiles(path, entries, entries.Count + " ticked model(s)");
+                _session.SetStatus("Saved " + written + " ticked model(s) to " + path);
+                return Task.CompletedTask;
+            });
+        }
+
+        /// <summary>Writes the list and its details file, remembers the folder and shows the result. Returns the models listed.</summary>
+        private int WriteFiles(string path, List<ModelListEntry> entries, string summary)
+        {
+            int written = CloudModelList.Write(path, entries);
+            string details = CloudModelList.DetailsPathFor(path);
+            CloudModelList.WriteDetails(details, entries);
+
+            UserSettings.ModelListFolder = Path.GetDirectoryName(path);
+            UserSettings.Save();
+            _lastList = path;
+            OpenButton.Visibility = Visibility.Visible;
+            ResultText.Text = summary + ".  Details: " + Path.GetFileName(details);
+            ResultText.ToolTip = ResultText.Text;
+            return written;
         }
 
         /// <summary>Reads the folders, decides and writes the list and its details file - the export after the file was chosen.</summary>
@@ -104,16 +156,7 @@ namespace AB.LinkManager.Addin.UI
                 finally { reading = false; }
 
                 List<ModelListEntry> entries = CloudModelList.Decide(models);
-                int written = CloudModelList.Write(path, entries);
-                string details = CloudModelList.DetailsPathFor(path);
-                CloudModelList.WriteDetails(details, entries);
-
-                UserSettings.ModelListFolder = Path.GetDirectoryName(path);
-                UserSettings.Save();
-                _lastList = path;
-                OpenButton.Visibility = Visibility.Visible;
-                ResultText.Text = CloudModelList.Summary(entries) + ".  Details: " + Path.GetFileName(details);
-                ResultText.ToolTip = ResultText.Text;
+                int written = WriteFiles(path, entries, CloudModelList.Summary(entries));
                 _session.SetStatus("Saved " + written + " model(s) of " + what + " to " + path + "  (" +
                                    watch.Elapsed.TotalSeconds.ToString("0", CultureInfo.InvariantCulture) + " s)");
             }, stoppable: true, stopLabel: "Stop");

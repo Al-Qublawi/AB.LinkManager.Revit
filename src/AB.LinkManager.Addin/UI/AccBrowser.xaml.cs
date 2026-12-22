@@ -30,6 +30,8 @@ namespace AB.LinkManager.Addin.UI
     {
         private LinkSession _session;
         private bool _allowTicks = true;
+        private Func<AccModel, string> _whyNotTickable; // null = ticks are for linking into the host
+        private Func<AccModel, string> _noteFor;
         private int _pendingReads;
         private FolderNode _selected;
         private CancellationTokenSource _scan; // the running subfolder walk, if any
@@ -62,8 +64,16 @@ namespace AB.LinkManager.Addin.UI
 
         internal IReadOnlyList<AccModel> TickedModels => _rows.Values.Where(r => r.IsTicked).Select(r => r.Model).ToList();
 
-        internal void Attach(LinkSession session, bool allowTicks = true)
+        /// <summary>
+        /// Connects the browser. Ticks are for linking by default: only models that can be linked into the host
+        /// and are not linked yet. For another purpose pass <paramref name="whyNotTickable"/> (the reason a
+        /// model cannot be ticked, null when it can) and <paramref name="noteFor"/> (the Note of the others);
+        /// the host and its links then play no part.
+        /// </summary>
+        internal void Attach(LinkSession session, bool allowTicks = true, Func<AccModel, string> whyNotTickable = null, Func<AccModel, string> noteFor = null)
         {
+            _whyNotTickable = whyNotTickable;
+            _noteFor = noteFor;
             _session = session;
             _allowTicks = allowTicks;
             if (!allowTicks)
@@ -223,7 +233,8 @@ namespace AB.LinkManager.Addin.UI
             SetBrowserStatus(
                 (took.HasValue ? models.Count + " model(s) found in " + took.Value.TotalSeconds.ToString("0", CultureInfo.InvariantCulture) + " s. " : string.Empty) +
                 (notCloud == 0 ? string.Empty
-                    : notCloud + " .rvt file(s) were uploaded rather than published from Revit (not cloud models) and cannot be linked from ACC."));
+                    : notCloud + " .rvt file(s) were uploaded rather than published from Revit (not cloud models) and " +
+                      (_whyNotTickable != null ? "cannot be ticked." : "cannot be linked from ACC.")));
         }
 
         // ================================================================== models
@@ -232,7 +243,11 @@ namespace AB.LinkManager.Addin.UI
         {
             if (!_rows.TryGetValue(model.ItemId, out ModelRow row))
             {
-                row = new ModelRow(model) { NotLinkable = _session.WhyNotLinkable(model) };
+                row = new ModelRow(model)
+                {
+                    WhyNot = _whyNotTickable != null ? _whyNotTickable(model) : _session.WhyNotLinkable(model),
+                    Remark = _noteFor?.Invoke(model)
+                };
                 row.TickChanged += () => { UpdateCount(); TicksChanged?.Invoke(); };
                 _rows[model.ItemId] = row;
             }
@@ -242,6 +257,7 @@ namespace AB.LinkManager.Addin.UI
 
         private void MarkLinked(ModelRow row)
         {
+            if (_whyNotTickable != null) return; // ticks are not for linking: a linked model can be ticked too
             LinkInfo link = _session.FindLink(row.Model.ProjectGuid, row.Model.ModelGuid, row.Model.Name);
             row.SetLinked(link);
         }
@@ -415,17 +431,20 @@ namespace AB.LinkManager.Addin.UI
 
         public string RevitText => Model.RevitVersion > 0 ? Model.RevitVersion.ToString(CultureInfo.InvariantCulture) : "-";
 
-        /// <summary>Why this model cannot be used here (LinkSession.WhyNotLinkable); null when it can.</summary>
-        public string NotLinkable { get; set; }
+        /// <summary>Why this model cannot be used here (LinkSession.WhyNotLinkable, or the tab's own rule); null when it can.</summary>
+        public string WhyNot { get; set; }
 
-        public bool CanTick => NotLinkable == null && _linkedAs == null;
+        /// <summary>Something worth knowing about a model that can be used; null when there is nothing to say.</summary>
+        public string Remark { get; set; }
+
+        public bool CanTick => WhyNot == null && _linkedAs == null;
         public bool IsDimmed => !CanTick;
 
         public string Note =>
-            NotLinkable
+            WhyNot
             ?? (_linkedAs != null && _linkedAs.Source != LinkSource.Cloud ? "Linked from a " + (_linkedAs.Source == LinkSource.Server ? "Revit Server" : "local") + " path - Manage Links > Reload From ACC switches it"
             : _linkedAs != null ? "Linked" + (ModelNames.Same(_linkedAs.Name, Model.Name) ? string.Empty : " as " + _linkedAs.Name)
-            : string.Empty);
+            : Remark ?? string.Empty);
 
         public bool IsTicked
         {

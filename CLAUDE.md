@@ -32,6 +32,8 @@ repo `Al-Qublawi/AB.AdvTools.Kit` - change it there, then run its `tools/sync-ki
 - Model List tab (2026-10-13, his choices): a tab in this add-in, not a separate one; **workshared originals
   only**, no option boxes; **never list anything inside a folder named "Consumed"**, original or not
   (`CloudModelList.IsInConsumedFolder`); shipped as 2.1.0.
+- Model List, ticked models (2026-12-22, his choices, 2.2.0): a third button; **any model with GUIDs can be ticked
+  and is exported** (`CloudModelList.Ticked` - the rules above are only for project / folder exports); same two files.
 
 ## Layout
 
