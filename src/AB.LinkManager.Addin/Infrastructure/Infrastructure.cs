@@ -33,7 +33,15 @@ namespace AB.LinkManager.Addin.Infrastructure
     {
         public static void Info(string message) => Safe(() => AdvToolsLog.Info("[Links] " + message));
         public static void Warn(string message) => Safe(() => AdvToolsLog.Warn("[Links] " + message));
-        public static void Error(string message, Exception ex) => Safe(() => AdvToolsLog.Error("[Links] " + message, ex));
+
+        /// <summary>A handled failure, with the full exception - its stack trace is what finds the line at fault.</summary>
+        public static void Warn(string message, Exception ex) => Safe(() => AdvToolsLog.Warn("[Links] " + message + Environment.NewLine + ex));
+
+        public static void Error(string message, Exception ex) => Safe(() =>
+        {
+            AdvToolsLog.Error("[Links] " + message, ex); // the kit writes type and message only
+            if (ex != null) AdvToolsLog.Info("[Links] Details: " + ex);
+        });
 
         public static string Folder
         {

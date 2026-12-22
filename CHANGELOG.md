@@ -9,6 +9,12 @@
   linked and the open model can all be ticked; the Note column says what each one is. Uploaded .rvt files have no
   GUIDs and cannot be ticked. The whole-project and folder exports keep their rules.
 
+**Manage Links: clearer errors**
+- Manage Links > Workset: when the workset cannot be found after creating it, the result says so instead of
+  "Object reference not set to an instance of an object".
+- An unexpected error in any Manage Links action now points to the log file, and the log has the full details (where
+  it happened), not only the message. The reported case itself was not reproduced - its log was not available.
+
 ## 2.1.0 - 2026-10-13
 
 **Model List** (new tab)

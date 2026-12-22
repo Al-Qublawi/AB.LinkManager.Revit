@@ -83,6 +83,7 @@ namespace AB.LinkManager.Addin.Revit
                 try { path = ModelPathUtils.ConvertCloudGUIDsToCloudPath(region, project, model); }
                 catch (Exception ex)
                 {
+                    Log.Warn("Cloud path for " + type.Name + " not found.", ex);
                     results.Add(new LinkActionResult(Compat.IdValue(type.Id), type.Name, false, LinkCreator.ExplainCloudPathFailure(ex, region)));
                     continue;
                 }
@@ -143,14 +144,14 @@ namespace AB.LinkManager.Addin.Revit
                 prepare: () => Worksets.CreateMissing(doc, new[] { worksetName }),
                 edit: type =>
                 {
-                    Workset workset = Worksets.Find(doc, worksetName);
+                    Workset workset = Worksets.FindRequired(doc, worksetName);
                     bool ok = Worksets.Assign(type, workset);
                     foreach (RevitLinkInstance instance in Instances(doc, type)) ok &= Worksets.Assign(instance, workset);
                     return new LinkActionResult(Compat.IdValue(type.Id), type.Name, ok, ok ? "On " + workset.Name + "." : "Revit did not allow moving it to " + workset.Name + ".");
                 },
                 fallback: (type, refused) =>
                 {
-                    Workset workset = Worksets.Find(doc, worksetName);
+                    Workset workset = Worksets.FindRequired(doc, worksetName);
                     List<RevitLinkInstance> placed = Instances(doc, type);
                     bool ok = placed.Count > 0 && placed.All(i => Worksets.Assign(i, workset));
                     return new LinkActionResult(Compat.IdValue(type.Id), type.Name, ok,
@@ -217,9 +218,18 @@ namespace AB.LinkManager.Addin.Revit
         /// </summary>
         private static string Explain(Element element, Exception ex)
         {
-            Log.Warn("Link action on " + element.Name + ": " + ex.Message);
-            return Explain(element, ex.Message);
+            Log.Warn("Link action on " + element.Name + " failed.", ex);
+            return Explain(element, Reason(ex));
         }
+
+        /// <summary>
+        /// The reason to show for a failure. Revit's own messages are kept; a programming error ("Object
+        /// reference not set...") tells the user nothing, so it points to the log, which has the details.
+        /// </summary>
+        private static string Reason(Exception ex) =>
+            ex is NullReferenceException || ex is ArgumentNullException
+                ? "Unexpected error - please send the newest log file from " + Log.Folder + "."
+                : ex.Message;
 
         private static string Explain(Element element, string message)
         {
@@ -325,8 +335,8 @@ namespace AB.LinkManager.Addin.Revit
                 catch (Exception ex)
                 {
                     if (t.HasStarted() && !t.HasEnded()) t.RollBack();
-                    Log.Warn(name + ": " + ex.Message);
-                    refused = ex.Message;
+                    Log.Warn(name + " failed.", ex);
+                    refused = Reason(ex);
                     return null;
                 }
                 if (t.Commit() != TransactionStatus.Committed)
